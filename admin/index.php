@@ -627,6 +627,74 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $loggedIn = !empty($_SESSION['auth']);
 $tab = $_GET['t'] ?? 'profile';
+
+// Download of a project file saved in the panel (its text lives in the database)
+if ($loggedIn && isset($_GET['dl_pf'])) {
+    $stmt = $pdo->prepare('SELECT path, content FROM project_files WHERE id = ?');
+    $stmt->execute([(int) $_GET['dl_pf']]);
+    if ($pf = $stmt->fetch()) {
+        header('Content-Type: application/octet-stream');
+        header('Content-Disposition: attachment; filename="' . str_replace('"', '', basename((string) $pf['path'])) . '"');
+        echo (string) $pf['content'];
+        exit;
+    }
+}
+
+/** Every file the site serves from its own folders, for the Library tab: [group => [[path, size, mtime]]]. */
+function site_library(): array {
+    $root = dirname(__DIR__);
+    $groups = ['uploads' => 'uploads', 'assets/cv' => 'assets/cv', 'assets/slides' => 'assets/slides', 'assets/research' => 'assets/research', 'assets/img' => 'assets/img'];
+    $out = [];
+    foreach ($groups as $label => $dir) {
+        $full = $root . '/' . $dir;
+        if (!is_dir($full)) {
+            continue;
+        }
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($full, FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $file) {
+            if (!$file->isFile() || str_starts_with($file->getFilename(), '.') || preg_match('/\.(php\d?|phtml|phar|htaccess)$/i', $file->getFilename())) {
+                continue;
+            }
+            $rel = ltrim(str_replace('\\', '/', substr($file->getPathname(), strlen($root))), '/');
+            $out[$label][] = [$rel, $file->getSize(), $file->getMTime()];
+        }
+        if (!empty($out[$label])) {
+            usort($out[$label], fn($a, $b) => $b[2] <=> $a[2]);
+        }
+    }
+    return $out;
+}
+
+/** Where each stored path is used (table or setting), so the Library shows what a file belongs to. */
+function library_usage(PDO $pdo): array {
+    $use = [];
+    $add = function (?string $path, string $what) use (&$use) {
+        if ($path) {
+            $use[$path][] = $what;
+        }
+    };
+    foreach ($pdo->query('SELECT name, path, preview FROM files') as $r) { $add($r['path'], 'Files: ' . $r['name']); $add($r['preview'], 'Files (preview): ' . $r['name']); }
+    foreach ($pdo->query('SELECT title, pdf, cover, files FROM papers') as $r) {
+        $add($r['pdf'], 'Research: ' . $r['title']);
+        $add($r['cover'] ?? null, 'Research cover: ' . $r['title']);
+        foreach (json_decode((string) ($r['files'] ?? ''), true) ?: [] as $f) { $add($f['path'] ?? null, 'Research file: ' . $r['title']); }
+    }
+    foreach ($pdo->query('SELECT title, pptx, pdf, cover FROM presentations') as $r) { $add($r['pptx'], 'Slides: ' . $r['title']); $add($r['pdf'], 'Slides PDF: ' . $r['title']); $add($r['cover'] ?? null, 'Slides cover: ' . $r['title']); }
+    foreach ($pdo->query('SELECT title, logo FROM timeline') as $r) { $add($r['logo'], 'Timeline logo: ' . $r['title']); }
+    foreach ($pdo->query('SELECT title, icon FROM projects') as $r) { $add($r['icon'], 'Project icon: ' . $r['title']); }
+    foreach ($pdo->query('SELECT p.title, m.path FROM project_media m LEFT JOIN projects p ON p.id = m.project_id') as $r) { $add($r['path'], 'Screenshot: ' . $r['title']); }
+    foreach (json_decode((string) ($pdo->query("SELECT v FROM profile WHERE k = 'skill_logos'")->fetchColumn() ?: '[]'), true) ?: [] as $name => $path) { $add($path, 'Skill logo: ' . $name); }
+    foreach ($pdo->query("SELECT k, v FROM profile WHERE v LIKE 'uploads/%' OR v LIKE 'assets/%'") as $r) { $add($r['v'], 'Setting: ' . $r['k']); }
+    return $use;
+}
+
+function human_size(int $bytes): string {
+    $units = ['B', 'KB', 'MB', 'GB'];
+    $i = 0;
+    $n = (float) $bytes;
+    while ($n >= 1024 && $i < 3) { $n /= 1024; $i++; }
+    return ($i ? number_format($n, 1) : (string) $bytes) . ' ' . $units[$i];
+}
 $edit = null;
 if (isset(TYPES[$tab], $_GET['id'])) {
     $stmt = $pdo->prepare("SELECT * FROM $tab WHERE id = ?");
@@ -675,6 +743,7 @@ if ($loggedIn) {
       'papers' => 'M6 3h9l4 4v14H6zM14 3v5h5',
       'presentations' => 'M3 4h18v12H3zM8 20h8M12 16v4',
       'files' => 'M3 6h6l2 2h10v12H3z',
+      'library' => 'M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z',
       'pfiles' => 'M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12',
       'theme' => 'M12 3a9 9 0 1 0 0 18c1 0 2-1 1-2-1-2 0-3 2-3h3a3 3 0 0 0 3-3 9 9 0 0 0-9-10z',
       'password' => 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
@@ -683,7 +752,7 @@ if ($loggedIn) {
   foreach (TYPES as $key => $spec) {
       $navItems[] = [$key, t('type.' . $key)];
   }
-  array_push($navItems, ['files', t('nav.files')], ['pfiles', t('nav.pfiles')], ['theme', t('nav.theme')], ['password', t('nav.password')]);
+  array_push($navItems, ['library', t('nav.library')], ['files', t('nav.files')], ['pfiles', t('nav.pfiles')], ['theme', t('nav.theme')], ['password', t('nav.password')]);
   ?>
   <aside class="side">
     <a class="brand" href="index.php"><span class="brand-mark" aria-hidden="true">پ</span><span><?= e(t('nav.panel')) ?></span></a>
@@ -1089,6 +1158,44 @@ if ($loggedIn) {
         });
       })();
     </script>
+  <?php elseif ($tab === 'library'): ?>
+    <?php $library = site_library(); $usage = library_usage($pdo); $total = 0; $count = 0;
+      foreach ($library as $list) { foreach ($list as $f) { $total += $f[1]; $count++; } } ?>
+    <h2><?= e(t('library.heading')) ?></h2>
+    <p class="muted"><?= e(t('library.hint', ['count' => (string) $count, 'size' => human_size($total)])) ?></p>
+    <input type="search" class="lib-search" placeholder="<?= e(t('library.search')) ?>" aria-label="<?= e(t('library.search')) ?>">
+    <?php foreach ($library as $group => $list): $groupSize = array_sum(array_column($list, 1)); ?>
+      <details class="card lib-group" open>
+        <summary><strong dir="ltr"><?= e($group) ?></strong> <span class="muted"><?= count($list) ?> · <?= human_size($groupSize) ?></span></summary>
+        <ul class="lib-list">
+          <?php foreach ($list as [$path, $size, $mtime]): $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)); $isImg = in_array($ext, ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'], true); ?>
+            <li class="lib-item" data-q="<?= e(strtolower($path . ' ' . implode(' ', $usage[$path] ?? []))) ?>">
+              <span class="lib-thumb"><?php if ($isImg): ?><img src="../<?= e($path) ?>" alt="" loading="lazy"><?php else: ?><span class="lib-ext"><?= e(strtoupper($ext ?: '?')) ?></span><?php endif; ?></span>
+              <span class="lib-info">
+                <span class="lib-name" dir="ltr"><?= e(basename($path)) ?></span>
+                <span class="muted" dir="ltr"><?= human_size($size) ?> · <?= date('Y-m-d', $mtime) ?></span>
+                <?php if (!empty($usage[$path])): ?><span class="lib-use"><?= e(implode(' · ', array_unique($usage[$path]))) ?></span><?php elseif ($group === 'uploads'): ?><span class="lib-use lib-unused"><?= e(t('library.unused')) ?></span><?php endif; ?>
+              </span>
+              <span class="lib-acts">
+                <a class="button" href="../<?= e($path) ?>" target="_blank" rel="noopener"><?= e(t('common.open')) ?></a>
+                <a class="button primary" href="../<?= e($path) ?>" download="<?= e(basename($path)) ?>"><?= e(t('library.download')) ?></a>
+              </span>
+            </li>
+          <?php endforeach; ?>
+        </ul>
+      </details>
+    <?php endforeach; ?>
+    <script>
+      // Filter the list by name or by what the file is used for
+      (() => {
+        const box = document.querySelector('.lib-search');
+        box.addEventListener('input', () => {
+          const q = box.value.trim().toLowerCase();
+          document.querySelectorAll('.lib-item').forEach((li) => { li.hidden = q !== '' && !li.dataset.q.includes(q); });
+        });
+      })();
+    </script>
+
   <?php elseif ($tab === 'files'): ?>
     <?php
       $folders = $pdo->query('SELECT * FROM folders ORDER BY sort, id')->fetchAll();
@@ -1181,6 +1288,7 @@ if ($loggedIn) {
               <button type="submit"><?= e(t('common.rename')) ?></button>
             </form>
             <a href="../<?= e($fl['path']) ?>" target="_blank"><?= e(t('common.open')) ?></a>
+            <a href="../<?= e($fl['path']) ?>" download="<?= e($fl['name']) ?>"><?= e(t('library.download')) ?></a>
             <form method="post" class="inline" onsubmit="return confirm('<?= e(t('files.delete_file')) ?>')">
               <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
               <input type="hidden" name="action" value="delete_file"><input type="hidden" name="id" value="<?= (int) $fl['id'] ?>">
@@ -1241,11 +1349,12 @@ if ($loggedIn) {
       <?php foreach ($overrides as $ov): ?>
         <div class="row">
           <span><?= e($ov['path']) ?> <span class="muted"><?= (int) $ov['size'] ?> <?= e(t('common.bytes')) ?></span></span>
+          <span><a href="index.php?dl_pf=<?= (int) $ov['id'] ?>"><?= e(t('library.download')) ?></a>
           <form method="post" class="inline" onsubmit="return confirm('<?= e(t('pfiles.remove_confirm')) ?>')">
             <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="action" value="pf_delete"><input type="hidden" name="id" value="<?= (int) $ov['id'] ?>">
             <button class="danger" type="submit"><?= e(t('common.remove')) ?></button>
-          </form>
+          </form></span>
         </div>
       <?php endforeach; ?>
       <?php if (!$overrides): ?><p class="muted"><?= e(t('pfiles.none_saved')) ?></p><?php endif; ?>
@@ -1265,12 +1374,13 @@ if ($loggedIn) {
       <h3><?= e(t('pfiles.screenshots')) ?></h3>
       <?php foreach ($media as $m): ?>
         <div class="row">
-          <span>assets/images/<?= e(basename($m['path'])) ?></span>
+          <span class="lib-row-shot"><img src="../<?= e($m['path']) ?>" alt="" loading="lazy"> assets/images/<?= e(basename($m['path'])) ?></span>
+          <span><a href="../<?= e($m['path']) ?>" target="_blank"><?= e(t('common.open')) ?></a> <a href="../<?= e($m['path']) ?>" download><?= e(t('library.download')) ?></a>
           <form method="post" class="inline" onsubmit="return confirm('<?= e(t('pfiles.delete_screenshot')) ?>')">
             <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="action" value="media_delete"><input type="hidden" name="id" value="<?= (int) $m['id'] ?>">
             <button class="danger" type="submit"><?= e(t('common.delete')) ?></button>
-          </form>
+          </form></span>
         </div>
       <?php endforeach; ?>
       <?php if (!$media): ?><p class="muted"><?= e(t('pfiles.no_screenshots')) ?></p><?php endif; ?>
