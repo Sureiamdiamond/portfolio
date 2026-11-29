@@ -45,9 +45,9 @@ function db(): PDO {
     // Backward-compatible migration: add Persian columns to existing databases.
     $persianColumns = [
         'projects' => ['title_fa', 'summary_fa', 'github_url', 'appstore_url', 'playstore_url', 'bazaar_url', 'icon', 'extra_links', 'owner', 'owner_fa', 'hidden'],
-        'papers' => ['title_fa'],
-        'presentations' => ['title_fa', 'view_url'],
-        'timeline' => ['title_fa', 'org_fa', 'period_fa', 'details_fa', 'city', 'city_fa', 'website', 'logo', 'bullets', 'bullets_fa'],
+        'papers' => ['title_fa', 'hidden'],
+        'presentations' => ['title_fa', 'view_url', 'hidden'],
+        'timeline' => ['title_fa', 'org_fa', 'period_fa', 'details_fa', 'city', 'city_fa', 'website', 'logo', 'bullets', 'bullets_fa', 'hidden'],
     ];
     foreach ($persianColumns as $table => $columns) {
         $existing = array_column($pdo->query("PRAGMA table_info($table)")->fetchAll(), 'name');

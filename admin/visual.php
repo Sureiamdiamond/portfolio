@@ -240,6 +240,99 @@ try {
     if ($logosChanged) {
         $pdo->prepare("INSERT OR REPLACE INTO profile (k, v) VALUES ('skill_logos', ?)")->execute([json_encode($logos, JSON_UNESCAPED_UNICODE)]);
     }
+    // Hide / show (key => 1 hidden, 0 shown) and delete (keys) from the editor. Keys: skill:<name>, or <list>:<id>.
+    $tables = ['education' => 'timeline', 'experience' => 'timeline', 'projects' => 'projects', 'papers' => 'papers', 'slides' => 'presentations'];
+    $skillEdit = function (callable $change) use ($pdo): void {
+        foreach (['skills', 'skills_fa'] as $k) {
+            $stmt = $pdo->prepare('SELECT v FROM profile WHERE k = ?');
+            $stmt->execute([$k]);
+            $out = [];
+            foreach (preg_split('/\R/u', (string) ($stmt->fetchColumn() ?: '')) ?: [] as $line) {
+                if (trim($line) === '') {
+                    continue;
+                }
+                $parts = array_map('trim', explode('|', $line));
+                $new = $change($parts);
+                if ($new !== null) {
+                    $out[] = rtrim(implode(' | ', $new), ' |');
+                }
+            }
+            $pdo->prepare('INSERT OR REPLACE INTO profile (k, v) VALUES (?, ?)')->execute([$k, implode("\n", $out)]);
+        }
+    };
+    foreach (is_array($data['hidden'] ?? null) ? $data['hidden'] : [] as $key => $flag) {
+        [$kind, $ref] = array_pad(explode(':', (string) $key, 2), 2, '');
+        $hide = (bool) $flag;
+        if ($kind === 'skill' && $ref !== '') {
+            $name = strtolower($ref);
+            $skillEdit(function (array $parts) use ($name, $hide): array {
+                if (strtolower($parts[0]) !== $name) {
+                    return $parts;
+                }
+                $head = [$parts[0], $parts[1] ?? ''];
+                $flags = array_values(array_filter(array_slice($parts, 2), fn($f) => $f !== '' && strtolower($f) !== 'hidden'));
+                return array_merge($head, $flags, $hide ? ['hidden'] : []);
+            });
+        } elseif (isset($tables[$kind]) && (int) $ref > 0) {
+            $pdo->prepare("UPDATE {$tables[$kind]} SET hidden = ? WHERE id = ?")->execute([$hide ? '1' : '', (int) $ref]);
+        }
+    }
+    $deleted = is_array($data['deleted'] ?? null) ? array_slice($data['deleted'], 0, 200) : [];
+    if ($deleted !== []) {
+        $zoom = json_decode((string) ($pdo->query("SELECT v FROM profile WHERE k = 'icon_zoom'")->fetchColumn() ?: '[]'), true) ?: [];
+        $opts = json_decode((string) ($pdo->query("SELECT v FROM profile WHERE k = 'skill_logo_opts'")->fetchColumn() ?: '[]'), true) ?: [];
+        foreach ($deleted as $key) {
+            [$kind, $ref] = array_pad(explode(':', (string) $key, 2), 2, '');
+            if ($kind === 'skill' && $ref !== '') {
+                $name = strtolower($ref);
+                // The skill's line goes from both lists; skills inside it become cards of their own
+                $skillEdit(function (array $parts) use ($name): ?array {
+                    if (strtolower($parts[0]) === $name) {
+                        return null;
+                    }
+                    return array_values(array_filter($parts, fn($f, $i) => $i < 2 || strtolower($f) !== 'parent:' . $name, ARRAY_FILTER_USE_BOTH));
+                });
+                if (!empty($logos[$name])) {
+                    $removeAfter[] = $logos[$name];
+                    unset($logos[$name]);
+                    $pdo->prepare("INSERT OR REPLACE INTO profile (k, v) VALUES ('skill_logos', ?)")->execute([json_encode($logos ?: new stdClass(), JSON_UNESCAPED_UNICODE)]);
+                }
+                unset($opts[$name], $zoom['skill:' . $name]);
+            } elseif (isset($tables[$kind]) && ($id = (int) $ref) > 0) {
+                $table = $tables[$kind];
+                $stmt = $pdo->prepare("SELECT * FROM $table WHERE id = ?");
+                $stmt->execute([$id]);
+                if (!$row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                    continue;
+                }
+                foreach (['logo', 'icon', 'pdf', 'pptx', 'cover'] as $col) {
+                    if (!empty($row[$col])) {
+                        $removeAfter[] = (string) $row[$col];
+                    }
+                }
+                foreach (json_decode((string) ($row['files'] ?? ''), true) ?: [] as $f) {
+                    if (!empty($f['path'])) {
+                        $removeAfter[] = (string) $f['path'];
+                    }
+                }
+                if ($table === 'projects') {
+                    $media = $pdo->prepare('SELECT path FROM project_media WHERE project_id = ?');
+                    $media->execute([$id]);
+                    foreach ($media->fetchAll(PDO::FETCH_COLUMN) as $path) {
+                        $removeAfter[] = (string) $path;
+                    }
+                    $pdo->prepare('DELETE FROM project_media WHERE project_id = ?')->execute([$id]);
+                    $pdo->prepare('DELETE FROM project_files WHERE project_id = ?')->execute([$id]);
+                    unset($zoom['project:' . $id]);
+                } elseif ($table === 'timeline') {
+                    unset($zoom['tl:' . $id]);
+                }
+                $pdo->prepare("DELETE FROM $table WHERE id = ?")->execute([$id]);
+            }
+        }
+        $pdo->prepare("INSERT OR REPLACE INTO profile (k, v) VALUES ('icon_zoom', ?)")->execute([json_encode($zoom ?: new stdClass(), JSON_UNESCAPED_UNICODE)]);
+        $pdo->prepare("INSERT OR REPLACE INTO profile (k, v) VALUES ('skill_logo_opts', ?)")->execute([json_encode($opts ?: new stdClass(), JSON_UNESCAPED_UNICODE)]);
+    }
     // Texts typed straight on the page: [{t: table, id, f: field, v: text}], each field checked against its table
     $editable = [
         'profile' => ['name', 'name_fa', 'headline', 'headline_fa', 'about', 'about_fa', 'location', 'location_fa', 'footer_text'],

@@ -130,3 +130,33 @@ html.ve-dragging .ve-zoom, html.ve-dragging .ve-logo, html.ve-dragging .ve-full 
 .ve-on .ve-text-changed { background: color-mix(in srgb, #d97706 14%, transparent); text-decoration-color: #d97706; }
 .ve-on .lead[data-ve-text] a { pointer-events: none; }
 .ve-on .ve-full { min-height: 0 !important; min-width: 0 !important; padding: 0 !important; }
+/* Hide / delete buttons: top start corner of a card (end of the row inside a group), shown like the zoom */
+.ve-hide, .ve-del { position: absolute; z-index: 6; top: -9px; width: 26px; height: 26px; padding: 0; margin: 0; display: none; place-items: center; border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border)); background: var(--surface); color: var(--accent); box-shadow: 0 2px 8px rgba(0, 0, 0, .12); cursor: pointer; touch-action: manipulation; }
+.ve-hide { inset-inline-start: -9px; }
+.ve-del { inset-inline-start: 22px; color: #dc2626; border-color: color-mix(in srgb, #dc2626 45%, var(--border)); }
+.ve-hide .ve-eye-off { display: none; }
+[data-ve-hidden] > .ve-hide { display: grid; background: var(--accent); color: var(--surface); }
+[data-ve-hidden] > .ve-hide .ve-eye-off { display: inline; }
+.ve-on .ve-sel > .ve-hide, .ve-on .ve-sel > .ve-del { display: grid; }
+@media (hover: hover) { .ve-on [data-ve-skill]:hover > .ve-hide, .ve-on [data-ve-skill]:hover > .ve-del, .ve-on [data-ve-id]:hover > .ve-hide, .ve-on [data-ve-id]:hover > .ve-del { display: grid; } }
+html.ve-dragging .ve-hide, html.ve-dragging .ve-del { display: none !important; }
+.skill-child .ve-hide, .skill-child .ve-del { top: 50%; transform: translateY(-50%); width: 24px; height: 24px; box-shadow: none; inset-inline-start: auto; }
+.skill-child .ve-hide { inset-inline-end: 112px; }
+.skill-child .ve-del { inset-inline-end: 140px; }
+.ve-on .skill-child { padding-inline-end: 170px; }
+@media (max-width: 760px) {
+  .ve-hide, .ve-del { width: 30px; height: 30px; top: -12px; }
+  .ve-del { inset-inline-start: 26px; }
+  .skill-child .ve-hide, .skill-child .ve-del { width: 28px; height: 28px; }
+  .skill-child .ve-hide { inset-inline-end: 136px; }
+  .skill-child .ve-del { inset-inline-end: 168px; }
+  .ve-on .skill-child { padding-inline-end: 200px; }
+}
+/* A hidden item stays on the editor page, faded with a dashed frame; a deleted one disappears until Save (or undo) */
+.ve-on [data-ve-hidden] { outline: 2px dashed color-mix(in srgb, var(--fg, #888) 35%, transparent); outline-offset: 2px; }
+.ve-on [data-ve-hidden] > :not(.ve-hide):not(.ve-del):not(.ve-handle):not(.ve-zoom):not(.ve-logo):not(.ve-full):not(.skill-panel) { opacity: .38; filter: grayscale(1); }
+.ve-on [data-ve-deleted] { display: none !important; }
+.ve-btn.ve-icon { min-width: 44px; padding: 0 10px; font-size: 1.2rem; }
+.ve-btn.ve-icon:disabled { opacity: .35; cursor: default; }
+@media (max-width: 760px) { .ve-bar-btns { grid-template-columns: 44px 44px 2fr 1.4fr 1fr; } .ve-btn.ve-icon { min-width: 0; padding: 0; } }
