@@ -647,73 +647,11 @@ if ($loggedIn) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title><?= e(t('login.title')) ?></title>
-<style>
-@font-face { font-family: "Vazirmatn"; font-style: normal; font-weight: 400; font-display: swap; src: url("../assets/fonts/vazirmatn-arabic-400-normal.woff2") format("woff2"); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0898-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
-@font-face { font-family: "Vazirmatn"; font-style: normal; font-weight: 700; font-display: swap; src: url("../assets/fonts/vazirmatn-arabic-700-normal.woff2") format("woff2"); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0898-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
-@font-face { font-family: "Vazirmatn"; font-style: normal; font-weight: 400; font-display: swap; src: url("../assets/fonts/vazirmatn-latin-400-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: "Vazirmatn"; font-style: normal; font-weight: 700; font-display: swap; src: url("../assets/fonts/vazirmatn-latin-700-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-  html[dir="rtl"] body { font-family: Vazirmatn, system-ui, sans-serif; }
-  body { font-family: system-ui, sans-serif; margin: 0; background: #eef4f8; color: #0f2a3d; }
-  main { max-width: 860px; margin: 0 auto; padding: 16px; }
-  main.wide { max-width: 1320px; }
-  nav { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
-  nav a, button { padding: 8px 12px; border-radius: 8px; border: 1px solid #9bb8c9; background: #fff; color: #0f2a3d; text-decoration: none; cursor: pointer; font: inherit; }
-  nav a.on { background: #1a7fa8; color: #fff; border-color: #1a7fa8; }
-  .danger { color: #a12b2b; }
-  form, .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 16px; box-shadow: 0 2px 10px rgba(15,42,61,.08); }
-  label { display: block; font-size: 14px; margin: 10px 0 4px; }
-  input, textarea, select { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #9bb8c9; border-radius: 8px; font: inherit; }
-  textarea { min-height: 90px; }
-  .row { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid #e3edf3; align-items: center; }
-  .msg { padding: 10px; border-radius: 8px; margin-bottom: 12px; background: #e3f4ea; }
-  .err { background: #fbe4e4; }
-  .muted { color: #5b7385; font-size: 13px; }
-  .swatches { display: flex; gap: 6px; margin: 8px 0; }
-  .swatches span { width: 28px; height: 28px; border-radius: 8px; }
-  .frame-wrap { max-width: 100%; display: flex; justify-content: center; }
-  .pv-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
-  .pv-toolbar button, .pv-toolbar a.button { white-space: nowrap; }
-  .pv-toolbar [aria-pressed="true"] { background: #1a7fa8; color: #fff; border-color: #1a7fa8; }
-  #t-frame { width: 100%; height: 640px; max-width: 100%; border: 1px solid #d6e4ec; border-radius: 10px; background: #fff; transition: width .2s ease; }
-  #t-frame.phone { width: 390px; }
-  .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 16px; align-items: start; }
-  .preview { position: sticky; top: 8px; background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 2px 10px rgba(15,42,61,.08); }
-  .pv-card { border: 1px solid #d6e4ec; border-radius: 12px; padding: 14px; margin-bottom: 12px; background: #0f1a2e; color: #e8f1f7; }
-  .pv-pill { display: inline-block; margin: 0 0 8px; padding: 4px 10px; border-radius: 999px; background: #1f2d4a; font-size: 13px; }
-  .pv-card h4 { margin: 0 0 8px; font-size: 22px; }
-  .pv-about { margin: 0; font-size: 14px; color: #c2d0dc; white-space: pre-line; }
-  #pv-photo { max-width: 160px; border-radius: 12px; margin-top: 8px; }
-  fieldset { border: 1px solid #d6e4ec; border-radius: 8px; margin: 12px 0; padding: 8px 12px; }
-  legend { font-size: 14px; padding: 0 4px; }
-  label.check { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
-  label.check input { width: auto; }
-  a.button { padding: 8px 12px; border-radius: 8px; border: 1px solid #9bb8c9; text-decoration: none; color: #0f2a3d; background: #fff; }
-  .hero-mini { width: 180px; aspect-ratio: 4 / 5; border-radius: 16px; background: var(--hero-bg, #0052FF); box-shadow: 0 2px 10px rgba(15,42,61,.12); }
-  /* The save button stays in view at the bottom of its form, so it can be reached on a phone */
-  .savebar { position: sticky; bottom: 0; z-index: 5; background: #fff; margin: 12px -16px -16px; padding: 12px 16px; border-top: 1px solid #d6e4ec; border-radius: 0 0 12px 12px; }
-  .skill-editor { border: 1px solid #d6e4ec; border-radius: 8px; padding: 10px; margin: 6px 0 10px; }
-  .se-row { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,.8fr) minmax(0,1fr) auto; gap: 6px; align-items: center; margin-bottom: 6px; }
-  .se-row input, .se-row select { width: 100%; }
-  .se-row button { padding: 6px 8px; }
-  .se-row .se-logo { grid-column: 1 / -1; }
-  .se-actions { display: flex; gap: 4px; justify-self: end; }
-  .se-actions button { min-width: 40px; min-height: 40px; padding: 6px 8px; }
-  .se-actions button:disabled { opacity: .35; cursor: default; }
-  .se-logo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 4px; font-size: 13px; }
-  .se-logo .se-preview { width: 30px; height: 30px; object-fit: contain; border: 1px solid #d6e4ec; border-radius: 6px; }
-  .se-logo .se-file { width: auto; max-width: 100%; }
-  .se-logo .check { margin: 0; }
-  @media (max-width: 760px) { .se-row { grid-template-columns: 1fr 1fr; } .se-row .se-parent, .se-row .se-actions { grid-column: 1 / -1; } .se-row .se-actions { justify-self: start; } }
-  @media (max-width: 760px) { .split { grid-template-columns: 1fr; } .preview { position: static; } }
-  /* Item forms: two columns of fields on desktop, long text and files take the full width, one column on phones */
-  .fields { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 18px; }
-  .fld { min-width: 0; }
-  @media (min-width: 900px) { .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fld-wide { grid-column: 1 / -1; } }
-</style>
+<link rel="stylesheet" href="admin.css?v=<?= substr(md5((string) @file_get_contents(__DIR__ . '/admin.css')), 0, 8) ?>">
 <script>const ADMIN_T = <?= json_encode(['photo' => t('profile.photo_hint'), 'cv' => t('profile.cv_label'), 'kb' => 'KB', 'previewFailed' => t('theme.preview_failed')], JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;</script>
 </head>
 <body>
-<main class="wide">
+<main class="<?= $loggedIn ? 'shell' : 'login' ?>">
 <?php if (!$loggedIn): ?>
   <nav class="lang-nav" aria-label="<?= e(t('lang.label')) ?>"><?= admin_lang_links() ?></nav>
   <h1><?= e(t('login.title')) ?></h1>
@@ -728,23 +666,45 @@ if ($loggedIn) {
     <p><button type="submit"><?= e(t('login.submit')) ?></button></p>
   </form>
 <?php else: ?>
-  <nav>
-    <a href="index.php?t=profile" class="<?= $tab === 'profile' ? 'on' : '' ?>"><?= e(t('nav.profile')) ?></a>
-    <a href="index.php?t=files" class="<?= $tab === 'files' ? 'on' : '' ?>"><?= e(t('nav.files')) ?></a>
-    <a href="index.php?t=pfiles" class="<?= $tab === 'pfiles' ? 'on' : '' ?>"><?= e(t('nav.pfiles')) ?></a>
-    <?php foreach (TYPES as $key => $spec): ?>
-      <a href="index.php?t=<?= $key ?>" class="<?= $tab === $key ? 'on' : '' ?>"><?= e(t('type.' . $key)) ?></a>
-    <?php endforeach; ?>
-    <a href="index.php?t=theme" class="<?= $tab === 'theme' ? 'on' : '' ?>"><?= e(t('nav.theme')) ?></a>
-    <a href="index.php?t=password" class="<?= $tab === 'password' ? 'on' : '' ?>"><?= e(t('nav.password')) ?></a>
-    <a href="../index.php?edit=1" target="_blank"><?= e(t('nav.visual')) ?></a>
-    <a href="../index.php" target="_blank"><?= e(t('nav.view_site')) ?></a>
-    <form method="post" style="margin:0;padding:0;background:none;box-shadow:none;margin-inline-start:auto">
-      <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
-      <button name="action" value="logout" type="submit"><?= e(t('nav.logout')) ?></button>
-      <span class="lang-nav" aria-label="<?= e(t('lang.label')) ?>"><?= admin_lang_links() ?></span>
-    </form>
-  </nav>
+  <?php
+  // Side menu (top bar with scrolling tabs on a phone). Each entry: tab key, label, icon path data.
+  $navIcons = [
+      'profile' => 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9a7 7 0 0 1 14 0',
+      'projects' => 'M3 7h18v13H3zM8 7V4h8v3',
+      'timeline' => 'M4 6h16M4 12h16M4 18h10',
+      'papers' => 'M6 3h9l4 4v14H6zM14 3v5h5',
+      'presentations' => 'M3 4h18v12H3zM8 20h8M12 16v4',
+      'files' => 'M3 6h6l2 2h10v12H3z',
+      'pfiles' => 'M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12',
+      'theme' => 'M12 3a9 9 0 1 0 0 18c1 0 2-1 1-2-1-2 0-3 2-3h3a3 3 0 0 0 3-3 9 9 0 0 0-9-10z',
+      'password' => 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
+  ];
+  $navItems = [['profile', t('nav.profile')]];
+  foreach (TYPES as $key => $spec) {
+      $navItems[] = [$key, t('type.' . $key)];
+  }
+  array_push($navItems, ['files', t('nav.files')], ['pfiles', t('nav.pfiles')], ['theme', t('nav.theme')], ['password', t('nav.password')]);
+  ?>
+  <aside class="side">
+    <a class="brand" href="index.php"><span class="brand-mark" aria-hidden="true">پ</span><span><?= e(t('nav.panel')) ?></span></a>
+    <nav class="side-nav" aria-label="<?= e(t('login.title')) ?>">
+      <?php foreach ($navItems as [$key, $label]): ?>
+        <a href="index.php?t=<?= $key ?>" class="<?= $tab === $key ? 'on' : '' ?>"<?= $tab === $key ? ' aria-current="page"' : '' ?>><svg viewBox="0 0 24 24" aria-hidden="true"><path d="<?= $navIcons[$key] ?? 'M4 12h16' ?>"/></svg><span><?= e($label) ?></span></a>
+      <?php endforeach; ?>
+    </nav>
+    <div class="side-actions">
+      <a class="button primary" href="../index.php?edit=1" target="_blank"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l11-11-4-4L4 16zM14 6l4 4"/></svg><span><?= e(t('nav.visual')) ?></span></a>
+      <a class="button" href="../index.php" target="_blank"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M19 14v6H4V5h6"/></svg><span><?= e(t('nav.view_site')) ?></span></a>
+      <div class="side-foot">
+        <span class="lang-nav" aria-label="<?= e(t('lang.label')) ?>"><?= admin_lang_links() ?></span>
+        <form method="post" class="inline">
+          <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+          <button name="action" value="logout" type="submit" class="ghost"><?= e(t('nav.logout')) ?></button>
+        </form>
+      </div>
+    </div>
+  </aside>
+  <div class="content">
 
   <?php if ($error): ?><div class="msg err"><?= e($error) ?></div><?php endif; ?>
   <?php if ($notice || isset($_GET['saved'])): ?><div class="msg"><?= e(t('common.saved')) ?></div><?php endif; ?>
@@ -1188,13 +1148,13 @@ if ($loggedIn) {
         <div class="row">
           <span><?= e($paths[(int) $f['id']]) ?>/</span>
           <span>
-            <form method="post" style="display:inline;background:none;box-shadow:none;padding:0;margin:0">
+            <form method="post" class="inline">
               <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
               <input type="hidden" name="action" value="rename"><input type="hidden" name="kind" value="folder"><input type="hidden" name="id" value="<?= (int) $f['id'] ?>">
-              <input name="name" value="<?= e($f['name']) ?>" maxlength="120" aria-label="<?= e(t('files.folder_name')) ?>" style="width:160px;display:inline-block">
+              <input name="name" value="<?= e($f['name']) ?>" maxlength="120" aria-label="<?= e(t('files.folder_name')) ?>" class="inline-input">
               <button type="submit"><?= e(t('common.rename')) ?></button>
             </form>
-            <form method="post" style="display:inline;background:none;box-shadow:none;padding:0;margin:0" onsubmit="return confirm('<?= e(t('files.delete_folder')) ?>')">
+            <form method="post" class="inline" onsubmit="return confirm('<?= e(t('files.delete_folder')) ?>')">
               <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
               <input type="hidden" name="action" value="delete_folder"><input type="hidden" name="id" value="<?= (int) $f['id'] ?>">
               <button class="danger" type="submit"><?= e(t('common.delete')) ?></button>
@@ -1214,14 +1174,14 @@ if ($loggedIn) {
             <span class="muted"><?= e(strtoupper($fl['ext'])) ?><?= $fl['preview'] ? ' ' . t('common.with_preview') : '' ?></span>
           </span>
           <span>
-            <form method="post" style="display:inline;background:none;box-shadow:none;padding:0;margin:0">
+            <form method="post" class="inline">
               <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
               <input type="hidden" name="action" value="rename"><input type="hidden" name="kind" value="file"><input type="hidden" name="id" value="<?= (int) $fl['id'] ?>">
-              <input name="name" value="<?= e($fl['name']) ?>" maxlength="120" aria-label="<?= e(t('files.file_name')) ?>" style="width:160px;display:inline-block">
+              <input name="name" value="<?= e($fl['name']) ?>" maxlength="120" aria-label="<?= e(t('files.file_name')) ?>" class="inline-input">
               <button type="submit"><?= e(t('common.rename')) ?></button>
             </form>
             <a href="../<?= e($fl['path']) ?>" target="_blank"><?= e(t('common.open')) ?></a>
-            <form method="post" style="display:inline;background:none;box-shadow:none;padding:0;margin:0" onsubmit="return confirm('<?= e(t('files.delete_file')) ?>')">
+            <form method="post" class="inline" onsubmit="return confirm('<?= e(t('files.delete_file')) ?>')">
               <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
               <input type="hidden" name="action" value="delete_file"><input type="hidden" name="id" value="<?= (int) $fl['id'] ?>">
               <button class="danger" type="submit"><?= e(t('common.delete')) ?></button>
@@ -1272,7 +1232,7 @@ if ($loggedIn) {
       <input id="pf-path" dir="ltr" name="path" list="pf-paths" required maxlength="200" placeholder="lib/screens/home.dart">
       <datalist id="pf-paths"><?php foreach ($templatePaths as $tp): ?><option value="<?= e($tp) ?>"><?php endforeach; ?></datalist>
       <label for="pf-content"><?= e(t('pfiles.contents')) ?></label>
-      <textarea id="pf-content" name="content" rows="14" style="font-family:ui-monospace,Menlo,monospace"></textarea>
+      <textarea id="pf-content" name="content" rows="14"></textarea>
       <p><button type="submit"><?= e(t('pfiles.save_file')) ?></button></p>
     </form>
 
@@ -1281,7 +1241,7 @@ if ($loggedIn) {
       <?php foreach ($overrides as $ov): ?>
         <div class="row">
           <span><?= e($ov['path']) ?> <span class="muted"><?= (int) $ov['size'] ?> <?= e(t('common.bytes')) ?></span></span>
-          <form method="post" style="display:inline;background:none;box-shadow:none;padding:0;margin:0" onsubmit="return confirm('<?= e(t('pfiles.remove_confirm')) ?>')">
+          <form method="post" class="inline" onsubmit="return confirm('<?= e(t('pfiles.remove_confirm')) ?>')">
             <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="action" value="pf_delete"><input type="hidden" name="id" value="<?= (int) $ov['id'] ?>">
             <button class="danger" type="submit"><?= e(t('common.remove')) ?></button>
@@ -1306,7 +1266,7 @@ if ($loggedIn) {
       <?php foreach ($media as $m): ?>
         <div class="row">
           <span>assets/images/<?= e(basename($m['path'])) ?></span>
-          <form method="post" style="display:inline;background:none;box-shadow:none;padding:0;margin:0" onsubmit="return confirm('<?= e(t('pfiles.delete_screenshot')) ?>')">
+          <form method="post" class="inline" onsubmit="return confirm('<?= e(t('pfiles.delete_screenshot')) ?>')">
             <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="action" value="media_delete"><input type="hidden" name="id" value="<?= (int) $m['id'] ?>">
             <button class="danger" type="submit"><?= e(t('common.delete')) ?></button>
@@ -1323,6 +1283,34 @@ if ($loggedIn) {
       $rows = $pdo->query("SELECT * FROM $tab ORDER BY id DESC")->fetchAll();
     ?>
     <h2><?= e(t('type.' . $tab)) ?></h2>
+    <div class="card">
+      <?php foreach ($rows as $row): ?>
+        <div class="row">
+          <?php $isHidden = $tab === 'projects' && ($row['hidden'] ?? '') === '1'; ?>
+          <span<?= $isHidden ? ' style="opacity:.55"' : '' ?>><?= e($row['title']) ?> <span class="muted"><?= e((string) ($row['year'] ?? $row['kind'] ?? '')) ?></span><?php if ($isHidden): ?> <span class="muted">(<?= e(t('project.hidden')) ?>)</span><?php endif; ?></span>
+          <span>
+            <?php if ($tab === 'projects'): ?>
+            <form method="post" class="inline">
+              <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+              <input type="hidden" name="action" value="toggle_hidden">
+              <input type="hidden" name="id" value="<?= (int) $row['id'] ?>">
+              <button type="submit"><?= e(t($isHidden ? 'project.show' : 'project.hide')) ?></button>
+            </form>
+            <?php endif; ?>
+            <a href="index.php?t=<?= $tab ?>&id=<?= (int) $row['id'] ?>"><?= e(t('common.edit')) ?></a>
+            <form method="post" class="inline" onsubmit="return confirm('<?= e(t('common.confirm_delete')) ?>')">
+              <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+              <input type="hidden" name="action" value="delete">
+              <input type="hidden" name="type" value="<?= e($tab) ?>">
+              <input type="hidden" name="id" value="<?= (int) $row['id'] ?>">
+              <button class="danger" type="submit"><?= e(t('common.delete')) ?></button>
+            </form>
+          </span>
+        </div>
+      <?php endforeach; ?>
+      <?php if (!$rows): ?><p class="muted"><?= e(t('common.nothing_yet')) ?></p><?php endif; ?>
+    </div>
+
     <form method="post" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
       <input type="hidden" name="action" value="save">
@@ -1360,34 +1348,8 @@ if ($loggedIn) {
         <?php if ($edit): ?><a href="index.php?t=<?= $tab ?>"><?= e(t('common.cancel')) ?></a><?php endif; ?></p>
     </form>
 
-    <div class="card">
-      <?php foreach ($rows as $row): ?>
-        <div class="row">
-          <?php $isHidden = $tab === 'projects' && ($row['hidden'] ?? '') === '1'; ?>
-          <span<?= $isHidden ? ' style="opacity:.55"' : '' ?>><?= e($row['title']) ?> <span class="muted"><?= e((string) ($row['year'] ?? $row['kind'] ?? '')) ?></span><?php if ($isHidden): ?> <span class="muted">(<?= e(t('project.hidden')) ?>)</span><?php endif; ?></span>
-          <span>
-            <?php if ($tab === 'projects'): ?>
-            <form method="post" style="display:inline;background:none;box-shadow:none;padding:0;margin:0">
-              <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
-              <input type="hidden" name="action" value="toggle_hidden">
-              <input type="hidden" name="id" value="<?= (int) $row['id'] ?>">
-              <button type="submit"><?= e(t($isHidden ? 'project.show' : 'project.hide')) ?></button>
-            </form>
-            <?php endif; ?>
-            <a href="index.php?t=<?= $tab ?>&id=<?= (int) $row['id'] ?>"><?= e(t('common.edit')) ?></a>
-            <form method="post" style="display:inline;background:none;box-shadow:none;padding:0;margin:0" onsubmit="return confirm('<?= e(t('common.confirm_delete')) ?>')">
-              <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
-              <input type="hidden" name="action" value="delete">
-              <input type="hidden" name="type" value="<?= e($tab) ?>">
-              <input type="hidden" name="id" value="<?= (int) $row['id'] ?>">
-              <button class="danger" type="submit"><?= e(t('common.delete')) ?></button>
-            </form>
-          </span>
-        </div>
-      <?php endforeach; ?>
-      <?php if (!$rows): ?><p class="muted"><?= e(t('common.nothing_yet')) ?></p><?php endif; ?>
-    </div>
   <?php endif; ?>
+  </div>
 <?php endif; ?>
 </main>
 </body>
