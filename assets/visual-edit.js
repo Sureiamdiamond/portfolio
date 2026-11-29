@@ -17,7 +17,8 @@
     fa: {
       title: 'ویرایش ویژوال',
       hint: 'روی هر متن بزنید تا همان‌جا ویرایشش کنید. کارت‌ها را با موس بکشید؛ روی گوشی از دستگیره‌ی ⠿ بگیرید. برای بردن یک مهارت داخل گروه، آن را وسط کارت گروه رها کنید.',
-      save: 'ذخیره', saving: 'در حال ذخیره…', undo: 'برگرداندن', exit: 'خروج',
+      save: 'ذخیره', saving: 'در حال ذخیره…', undo: 'لغو همه', exit: 'خروج', back: 'برگشت یک قدم (Ctrl+Z)', fwd: 'جلو یک قدم (Ctrl+Shift+Z)',
+      hide: 'پنهان کردن از سایت', show: 'نمایش دوباره در سایت', del: 'حذف', confirmDel: 'این موارد برای همیشه حذف می‌شوند: {n} مورد. ادامه می‌دهید؟',
       saved: 'ذخیره شد. سایت حالا همین شکل است.', unsaved: 'تغییرات ذخیره نشده دارید', none: 'تغییری نیست',
       failed: 'ذخیره نشد: ', offline: 'اتصال برقرار نشد. دوباره امتحان کنید.',
       handle: 'جابه‌جا کردن (موس یا کلیدهای جهت)', logo: 'عوض کردن لوگو', zoomIn: 'بزرگ‌تر کردن آیکون', full: 'همه‌ی جزئیات در پنل (لینک‌ها، تگ‌ها، فایل‌ها)', zoomOut: 'کوچک‌تر کردن آیکون', leave: 'تغییرات ذخیره نشده از بین می‌رود.',
@@ -25,7 +26,8 @@
     en: {
       title: 'Visual edit',
       hint: 'Click any text to edit it in place. Drag cards with the mouse; on a phone, hold the ⠿ handle. To put a skill inside a group, drop it on the middle of the group card.',
-      save: 'Save', saving: 'Saving…', undo: 'Undo changes', exit: 'Exit',
+      save: 'Save', saving: 'Saving…', undo: 'Discard all', exit: 'Exit', back: 'Undo (Ctrl+Z)', fwd: 'Redo (Ctrl+Shift+Z)',
+      hide: 'Hide from the site', show: 'Show on the site again', del: 'Delete', confirmDel: '{n} item(s) will be deleted for good. Continue?',
       saved: 'Saved. The site now looks like this.', unsaved: 'You have unsaved changes', none: 'No changes',
       failed: 'Not saved: ', offline: 'Could not connect. Try again.',
       handle: 'Move (mouse or arrow keys)', logo: 'Change logo', zoomIn: 'Bigger icon', full: 'All details in the panel (links, tags, files)', zoomOut: 'Smaller icon', leave: 'Unsaved changes will be lost.',
@@ -38,15 +40,15 @@
     const grid = pane.querySelector('[data-ve-list="skills"]');
     if (!grid) return null;
     const out = [];
-    grid.querySelectorAll(':scope > [data-ve-skill]').forEach((top) => {
+    grid.querySelectorAll(':scope > [data-ve-skill]:not([data-ve-deleted])').forEach((top) => {
       out.push({ name: top.dataset.veSkill, parent: '' });
-      top.querySelectorAll(':scope > .skill-panel > [data-ve-skill]').forEach((child) => out.push({ name: child.dataset.veSkill, parent: top.dataset.veSkill }));
+      top.querySelectorAll(':scope > .skill-panel > [data-ve-skill]:not([data-ve-deleted])').forEach((child) => out.push({ name: child.dataset.veSkill, parent: top.dataset.veSkill }));
     });
     return out;
   };
   const idOrder = (pane, list) => {
     const box = pane.querySelector('[data-ve-list="' + list + '"]');
-    return box ? Array.from(box.querySelectorAll(':scope > [data-ve-id]'), (el) => Number(el.dataset.veId)) : null;
+    return box ? Array.from(box.querySelectorAll(':scope > [data-ve-id]:not([data-ve-deleted])'), (el) => Number(el.dataset.veId)) : null;
   };
   // Icon zoom: a factor per icon (skill:name, tl:id, project:id), shown on the page as --icon-z on the card
   const zoomKey = (item) => {
@@ -63,8 +65,29 @@
     return map;
   };
   let zoomInit = null;
+  // Hide / delete: a key per item (skill:Name, or list:id), kept as data-ve-hidden / data-ve-deleted on the card in both panes
+  const itemKey = (item) => {
+    if (item.dataset.veSkill) return 'skill:' + item.dataset.veSkill;
+    const list = item.parentElement && item.parentElement.dataset.veList;
+    return list && item.dataset.veId ? list + ':' + item.dataset.veId : '';
+  };
+  const itemsByKey = (key) => panes().flatMap((pane) => Array.from(pane.querySelectorAll(ITEM)).filter((el) => itemKey(el) === key));
+  let hiddenInit = null;
+  const flagMap = (pane, attr) => {
+    const map = {};
+    pane.querySelectorAll(ITEM).forEach((item) => { const key = itemKey(item); if (key && item.hasAttribute(attr)) map[key] = 1; });
+    return map;
+  };
   const layoutOf = (pane) => {
     const out = {};
+    if (hiddenInit) {
+      const now = flagMap(pane, 'data-ve-hidden');
+      const changed = {};
+      new Set([...Object.keys(now), ...Object.keys(hiddenInit)]).forEach((key) => { if (!now[key] !== !hiddenInit[key]) changed[key] = now[key] ? 1 : 0; });
+      if (Object.keys(changed).length) out.hidden = changed;
+    }
+    const deleted = Object.keys(flagMap(pane, 'data-ve-deleted'));
+    if (deleted.length) out.deleted = deleted;
     if (zoomInit) {
       const now = zoomMap(pane);
       const changed = {};
@@ -101,10 +124,10 @@
   });
 
   // The other language pane is rearranged to match, so switching language keeps the edits
-  const mirror = (from) => {
-    const layout = layoutOf(from);
+  const mirror = (from) => applyLayout(layoutOf(from), from);
+  const applyLayout = (layout, except) => {
     panes().forEach((pane) => {
-      if (pane === from) return;
+      if (pane === except) return;
       ['education', 'experience', 'projects', 'papers', 'slides'].forEach((list) => {
         const box = pane.querySelector('[data-ve-list="' + list + '"]');
         (layout[list] || []).forEach((id) => { const el = box && box.querySelector(':scope > [data-ve-id="' + id + '"]'); if (el) box.appendChild(el); });
@@ -130,6 +153,8 @@
   const GRIP = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><g fill="currentColor"><circle cx="5.5" cy="3.5" r="1.4"/><circle cx="10.5" cy="3.5" r="1.4"/><circle cx="5.5" cy="8" r="1.4"/><circle cx="10.5" cy="8" r="1.4"/><circle cx="5.5" cy="12.5" r="1.4"/><circle cx="10.5" cy="12.5" r="1.4"/></g></svg>';
   const PIC = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/></svg>';
   const PEN = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>';
+  const EYE = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="ve-eye-off" d="M4 4l16 16"/></svg>';
+  const TRASH = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
   const FULL_TABLE = { education: 'timeline', experience: 'timeline', projects: 'projects', papers: 'papers', slides: 'presentations' };
   const pendingLogos = new Map(); // lowercase skill name -> { name, file, url }
   const decorate = () => {
@@ -156,6 +181,13 @@
         full.innerHTML = PEN;
         item.prepend(full);
       }
+      ['ve-hide', 've-del'].forEach((cls) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = cls;
+        btn.innerHTML = cls === 've-hide' ? EYE : TRASH;
+        item.prepend(btn);
+      });
       if (item.dataset.veSkill) {
         const pic = document.createElement('button');
         pic.type = 'button';
@@ -179,6 +211,8 @@
       if (item.dataset.veSkill.toLowerCase() !== name) return;
       const icon = item.querySelector('.skill-head .skill-icon, :scope > .skill-icon');
       if (!icon) return;
+      if (icon.dataset.veIconHtml === undefined) { icon.dataset.veIconHtml = icon.innerHTML; icon.dataset.veIconClass = icon.className; }
+      if (!url) { icon.innerHTML = icon.dataset.veIconHtml; icon.className = icon.dataset.veIconClass; return; }
       icon.classList.remove('skill-initials');
       icon.classList.add('skill-logo-wrap');
       icon.innerHTML = '';
@@ -206,11 +240,10 @@
     editImage(file, { square: true }, (edited) => {
       const key = name.toLowerCase();
       const old = pendingLogos.get(key);
-      if (old) URL.revokeObjectURL(old.url);
       const url = URL.createObjectURL(edited);
       pendingLogos.set(key, { name, file: edited, url });
       showLogo(key, url);
-      refresh();
+      commit();
     });
   });
   document.body.appendChild(picker);
@@ -389,7 +422,7 @@
   const textOf = (el) => el.innerText.replace(/\u00a0/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   const startText = (el, ev) => {
     if (editing) editing.blur();
-    if (el.dataset.veOrig === undefined) el.dataset.veOrig = textOf(el);
+    if (el.dataset.veOrig === undefined) { el.dataset.veOrig = textOf(el); el.dataset.veTid = String(++tid); }
     el.dataset.veHtml = el.dataset.veHtml || el.innerHTML;
     try { el.contentEditable = 'plaintext-only'; } catch (e) { el.contentEditable = 'true'; }
     if (el.contentEditable !== 'plaintext-only') el.contentEditable = 'true';
@@ -412,6 +445,7 @@
     el.removeAttribute('contenteditable');
     if (editing === el) editing = null;
     noteText(el);
+    commit();
   };
   document.addEventListener('input', (ev) => { if (ev.target === editing) noteText(editing); });
   document.addEventListener('focusout', (ev) => { if (ev.target === editing) endText(ev.target); });
@@ -435,15 +469,105 @@
     document.execCommand('insertText', false, text);
   });
 
+  // ---- Undo / redo: every change records the editor's whole state; ↶ and ↷ (or Ctrl+Z / Ctrl+Shift+Z) step through it ----
+  const undoStack = [];
+  const redoStack = [];
+  let current = null;
+  let tid = 0;
+  const snapshot = () => {
+    const pane = activePane();
+    const html = new Map();
+    document.querySelectorAll('[data-ve-text][data-ve-orig]').forEach((el) => html.set(el.dataset.veTid, el.innerHTML));
+    return {
+      layout: layoutOf(pane), zoom: zoomMap(pane), hidden: flagMap(pane, 'data-ve-hidden'), deleted: flagMap(pane, 'data-ve-deleted'),
+      texts: new Map(pendingTexts), html, logos: new Map(pendingLogos),
+    };
+  };
+  const restore = (snap) => {
+    applyLayout(snap.layout, null);
+    panes().forEach((pane) => pane.querySelectorAll(ITEM).forEach((item) => {
+      const zk = zoomKey(item);
+      if (zk) item.style.setProperty('--icon-z', String(snap.zoom[zk] || 1));
+      const key = itemKey(item);
+      item.toggleAttribute('data-ve-hidden', !!snap.hidden[key]);
+      item.toggleAttribute('data-ve-deleted', !!snap.deleted[key]);
+    }));
+    showZoom();
+    pendingTexts.clear();
+    snap.texts.forEach((v, k) => pendingTexts.set(k, v));
+    document.querySelectorAll('[data-ve-text][data-ve-orig]').forEach((el) => {
+      el.innerHTML = snap.html.has(el.dataset.veTid) ? snap.html.get(el.dataset.veTid) : el.dataset.veHtml;
+      el.classList.toggle('ve-text-changed', pendingTexts.has(el.dataset.veText));
+    });
+    pendingLogos.clear();
+    snap.logos.forEach((v, k) => pendingLogos.set(k, v));
+    document.querySelectorAll('[data-ve-skill] .skill-icon[data-ve-icon-html]').forEach((icon) => {
+      const name = icon.closest('[data-ve-skill]').dataset.veSkill.toLowerCase();
+      const entry = pendingLogos.get(name);
+      showLogo(name, entry ? entry.url : '');
+    });
+    message = '';
+    relabel();
+    refresh();
+  };
+  // Call after every change: the state before it goes on the undo stack
+  const commit = () => {
+    const next = snapshot();
+    if (current && JSON.stringify([current.layout, current.zoom, current.hidden, current.deleted, [...current.texts], [...current.logos.keys()]])
+      === JSON.stringify([next.layout, next.zoom, next.hidden, next.deleted, [...next.texts], [...next.logos.keys()]])) { refresh(); return; }
+    if (current) undoStack.push(current);
+    if (undoStack.length > 100) undoStack.shift();
+    redoStack.length = 0;
+    current = next;
+    message = '';
+    relabel();
+    refresh();
+  };
+  const step = (from, to) => {
+    if (editing) editing.blur();
+    if (!from.length || saving) return;
+    to.push(current);
+    current = from.pop();
+    restore(current);
+  };
+  const undo = () => step(undoStack, redoStack);
+  const redo = () => step(redoStack, undoStack);
+  document.addEventListener('keydown', (ev) => {
+    if (!(ev.ctrlKey || ev.metaKey) || editing || ev.target.closest('input, textarea, select, .ve-modal')) return;
+    const k = ev.key.toLowerCase();
+    if (k === 'z' && !ev.shiftKey) { ev.preventDefault(); undo(); } else if ((k === 'z' && ev.shiftKey) || k === 'y') { ev.preventDefault(); redo(); }
+  });
+
+  // Hide / show and delete on each card (both only take effect on Save, and both can be undone)
+  const toggleHidden = (item) => {
+    const key = itemKey(item);
+    const hide = !item.hasAttribute('data-ve-hidden');
+    itemsByKey(key).forEach((el) => el.toggleAttribute('data-ve-hidden', hide));
+    commit();
+  };
+  const deleteItem = (item) => {
+    const key = itemKey(item);
+    // Skills inside a deleted group become cards of their own, right after it
+    const panel = item.querySelector(':scope > .skill-panel');
+    if (panel) {
+      Array.from(panel.querySelectorAll(':scope > [data-ve-skill]')).reverse().forEach((child) => { asTop(child); item.after(child); });
+      mirror(item.closest('.pane'));
+    }
+    itemsByKey(key).forEach((el) => { el.setAttribute('data-ve-deleted', ''); el.classList.remove('ve-sel'); });
+    commit();
+  };
+
   // ---- Save bar ----
   const bar = document.createElement('div');
   bar.className = 've-bar';
   bar.setAttribute('role', 'region');
   bar.innerHTML = '<div class="ve-bar-text"><strong class="ve-title"></strong><span class="ve-status" aria-live="polite"></span><span class="ve-hint"></span></div>'
-    + '<div class="ve-bar-btns"><button type="button" class="ve-btn ve-save"></button><button type="button" class="ve-btn ve-undo"></button><button type="button" class="ve-btn ve-exit"></button></div>';
+    + '<div class="ve-bar-btns"><button type="button" class="ve-btn ve-icon ve-back" disabled>↶</button><button type="button" class="ve-btn ve-icon ve-fwd" disabled>↷</button><button type="button" class="ve-btn ve-save"></button><button type="button" class="ve-btn ve-undo"></button><button type="button" class="ve-btn ve-exit"></button></div>';
   document.body.appendChild(bar);
   const statusEl = bar.querySelector('.ve-status');
   const saveBtn = bar.querySelector('.ve-save');
+  const backBtn = bar.querySelector('.ve-back');
+  const fwdBtn = bar.querySelector('.ve-fwd');
   let saving = false;
   let message = '';
   let baseline = JSON.stringify(layoutOf(activePane()));
@@ -458,12 +582,18 @@
     document.querySelectorAll('.ve-handle').forEach((h) => { h.setAttribute('aria-label', tr('handle')); h.title = tr('handle'); });
     document.querySelectorAll('.ve-logo').forEach((h) => { h.setAttribute('aria-label', tr('logo')); h.title = tr('logo'); });
     document.querySelectorAll('.ve-full').forEach((h) => { h.setAttribute('aria-label', tr('full')); h.title = tr('full'); });
+    document.querySelectorAll('.ve-hide').forEach((h) => { const label = h.parentElement.hasAttribute('data-ve-hidden') ? tr('show') : tr('hide'); h.setAttribute('aria-label', label); h.title = label; });
+    document.querySelectorAll('.ve-del').forEach((h) => { h.setAttribute('aria-label', tr('del')); h.title = tr('del'); });
+    backBtn.title = tr('back'); backBtn.setAttribute('aria-label', tr('back'));
+    fwdBtn.title = tr('fwd'); fwdBtn.setAttribute('aria-label', tr('fwd'));
     document.querySelectorAll('.ve-zm').forEach((h) => { h.setAttribute('aria-label', tr('zoomOut')); h.title = tr('zoomOut'); });
     document.querySelectorAll('.ve-zp').forEach((h) => { h.setAttribute('aria-label', tr('zoomIn')); h.title = tr('zoomIn'); });
   }
   function refresh() {
     const d = dirty();
     saveBtn.disabled = saving || !d;
+    backBtn.disabled = saving || !undoStack.length;
+    fwdBtn.disabled = saving || !redoStack.length;
     bar.classList.toggle('is-dirty', d);
     statusEl.textContent = message || (d ? tr('unsaved') : tr('none'));
   }
@@ -471,6 +601,8 @@
 
   saveBtn.addEventListener('click', () => {
     if (saving || !dirty()) return;
+    const goners = Object.keys(flagMap(activePane(), 'data-ve-deleted')).length;
+    if (goners && !window.confirm(tr('confirmDel').replace('{n}', goners))) return;
     saving = true;
     message = '';
     relabel();
@@ -500,6 +632,8 @@
       .catch(() => { saving = false; message = tr('offline'); relabel(); refresh(); });
   });
   let leaving = false;
+  backBtn.addEventListener('click', undo);
+  fwdBtn.addEventListener('click', redo);
   bar.querySelector('.ve-undo').addEventListener('click', () => { leaving = true; location.reload(); });
   bar.querySelector('.ve-exit').addEventListener('click', () => {
     if (dirty() && !window.confirm(tr('leave'))) return;
@@ -649,14 +783,14 @@
     setTimeout(() => { swallowClick = false; }, 0);
     const pane = d.item.closest('.pane');
     renumber(pane);
-    if (JSON.stringify(layoutOf(pane)) !== d.before) { message = ''; mirror(pane); }
+    if (JSON.stringify(layoutOf(pane)) !== d.before) { message = ''; mirror(pane); commit(); }
     refresh();
   };
 
   document.addEventListener('pointerdown', (ev) => {
     if (drag || saving) return;
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-    if (ev.target.closest('.ve-logo, .ve-full, .ve-zoom, .ve-bar, input, select, textarea, [contenteditable]')) return;
+    if (ev.target.closest('.ve-logo, .ve-full, .ve-hide, .ve-del, .ve-zoom, .ve-bar, input, select, textarea, [contenteditable]')) return;
     const handle = ev.target.closest('.ve-handle');
     // Touch and pen drag only from the handle, so a finger on a card still scrolls the page
     if (!handle && ev.pointerType !== 'mouse') return;
@@ -686,14 +820,21 @@
 
   document.addEventListener('click', (ev) => {
     if (swallowClick) { ev.preventDefault(); ev.stopPropagation(); swallowClick = false; return; }
+    const flagBtn = ev.target.closest('.ve-hide, .ve-del');
+    if (flagBtn) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const item = flagBtn.closest(ITEM);
+      if (flagBtn.classList.contains('ve-hide')) toggleHidden(item); else deleteItem(item);
+      return;
+    }
     const zoomBtn = ev.target.closest('.ve-zm, .ve-zp');
     if (zoomBtn) {
       ev.preventDefault();
       ev.stopPropagation();
       const item = zoomBtn.closest(ITEM);
       setZoom(zoomKey(item), zoomOf(item) + (zoomBtn.classList.contains('ve-zp') ? 0.1 : -0.1));
-      message = '';
-      refresh();
+      commit();
       return;
     }
     if (ev.target.closest('.ve-zoom')) { ev.preventDefault(); ev.stopPropagation(); return; }
@@ -744,7 +885,7 @@
     renumber(pane);
     message = '';
     mirror(pane);
-    refresh();
+    commit();
   });
 
   // ---- "+ Add" under every list: a small form that creates the item right away, then the page reloads with it ----
@@ -885,8 +1026,10 @@
   labelAdds();
 
   zoomInit = zoomMap(activePane());
+  hiddenInit = flagMap(activePane(), 'data-ve-hidden');
   decorate();
   showZoom();
   baseline = JSON.stringify(layoutOf(activePane()));
+  current = snapshot();
   refresh();
 })();
