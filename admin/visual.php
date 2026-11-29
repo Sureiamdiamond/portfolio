@@ -92,6 +92,8 @@ try {
         'education' => "UPDATE timeline SET sort = ? WHERE id = ? AND kind = 'education'",
         'experience' => "UPDATE timeline SET sort = ? WHERE id = ? AND kind = 'experience'",
         'projects' => 'UPDATE projects SET sort = ? WHERE id = ?',
+        'papers' => 'UPDATE papers SET sort = ? WHERE id = ?',
+        'slides' => 'UPDATE presentations SET sort = ? WHERE id = ?',
     ];
     foreach ($orders as $field => $sql) {
         if (!isset($data[$field]) || !is_array($data[$field])) {
@@ -101,6 +103,23 @@ try {
         foreach (array_values($data[$field]) as $index => $id) {
             $stmt->execute([($index + 1) * 10, (int) $id]);
         }
+    }
+    // Icon zoom (+ / - in the editor): factor per key, 1 is removed
+    if (isset($data['zoom']) && is_array($data['zoom']) && $data['zoom'] !== []) {
+        $zoom = json_decode((string) ($pdo->query("SELECT v FROM profile WHERE k = 'icon_zoom'")->fetchColumn() ?: '[]'), true);
+        $zoom = is_array($zoom) ? $zoom : [];
+        foreach ($data['zoom'] as $key => $value) {
+            if (!preg_match('/^(skill:.{1,80}|tl:\d+|project:\d+)$/u', (string) $key)) {
+                continue;
+            }
+            $z = round(max(0.5, min(2.0, (float) $value)), 2);
+            if (abs($z - 1.0) < 0.001) {
+                unset($zoom[$key]);
+            } else {
+                $zoom[$key] = $z;
+            }
+        }
+        $pdo->prepare("INSERT OR REPLACE INTO profile (k, v) VALUES ('icon_zoom', ?)")->execute([json_encode($zoom ?: new stdClass(), JSON_UNESCAPED_UNICODE)]);
     }
     // New skill logos picked in the editor (field logo_<n> with its skill name in logo_name_<n>)
     $logos = json_decode((string) ($pdo->query("SELECT v FROM profile WHERE k = 'skill_logos'")->fetchColumn() ?: '[]'), true);

@@ -20,7 +20,7 @@
       save: 'ذخیره', saving: 'در حال ذخیره…', undo: 'برگرداندن', exit: 'خروج',
       saved: 'ذخیره شد. سایت حالا همین شکل است.', unsaved: 'تغییرات ذخیره نشده دارید', none: 'تغییری نیست',
       failed: 'ذخیره نشد: ', offline: 'اتصال برقرار نشد. دوباره امتحان کنید.',
-      handle: 'جابه‌جا کردن (موس یا کلیدهای جهت)', logo: 'عوض کردن لوگو', leave: 'تغییرات ذخیره نشده از بین می‌رود.',
+      handle: 'جابه‌جا کردن (موس یا کلیدهای جهت)', logo: 'عوض کردن لوگو', zoomIn: 'بزرگ‌تر کردن آیکون', zoomOut: 'کوچک‌تر کردن آیکون', leave: 'تغییرات ذخیره نشده از بین می‌رود.',
     },
     en: {
       title: 'Visual edit',
@@ -28,7 +28,7 @@
       save: 'Save', saving: 'Saving…', undo: 'Undo changes', exit: 'Exit',
       saved: 'Saved. The site now looks like this.', unsaved: 'You have unsaved changes', none: 'No changes',
       failed: 'Not saved: ', offline: 'Could not connect. Try again.',
-      handle: 'Move (mouse or arrow keys)', logo: 'Change logo', leave: 'Unsaved changes will be lost.',
+      handle: 'Move (mouse or arrow keys)', logo: 'Change logo', zoomIn: 'Bigger icon', zoomOut: 'Smaller icon', leave: 'Unsaved changes will be lost.',
     },
   };
   const tr = (key) => TEXT[fa() ? 'fa' : 'en'][key];
@@ -48,11 +48,32 @@
     const box = pane.querySelector('[data-ve-list="' + list + '"]');
     return box ? Array.from(box.querySelectorAll(':scope > [data-ve-id]'), (el) => Number(el.dataset.veId)) : null;
   };
+  // Icon zoom: a factor per icon (skill:name, tl:id, project:id), shown on the page as --icon-z on the card
+  const zoomKey = (item) => {
+    if (item.dataset.veSkill) return 'skill:' + item.dataset.veSkill.toLowerCase();
+    const list = item.parentElement && item.parentElement.dataset.veList;
+    if (list === 'projects') return 'project:' + item.dataset.veId;
+    if (list === 'education' || list === 'experience') return 'tl:' + item.dataset.veId;
+    return '';
+  };
+  const zoomOf = (item) => parseFloat(item.style.getPropertyValue('--icon-z')) || 1;
+  const zoomMap = (pane) => {
+    const map = {};
+    pane.querySelectorAll(ITEM).forEach((item) => { const key = zoomKey(item); if (key) map[key] = zoomOf(item); });
+    return map;
+  };
+  let zoomInit = null;
   const layoutOf = (pane) => {
     const out = {};
+    if (zoomInit) {
+      const now = zoomMap(pane);
+      const changed = {};
+      Object.keys(now).forEach((key) => { if (Math.abs(now[key] - (zoomInit[key] || 1)) > 0.001) changed[key] = now[key]; });
+      if (Object.keys(changed).length) out.zoom = changed;
+    }
     const skills = skillLayout(pane);
     if (skills) out.skills = skills;
-    ['education', 'experience', 'projects'].forEach((list) => { const ids = idOrder(pane, list); if (ids) out[list] = ids; });
+    ['education', 'experience', 'projects', 'papers', 'slides'].forEach((list) => { const ids = idOrder(pane, list); if (ids) out[list] = ids; });
     return out;
   };
 
@@ -84,7 +105,7 @@
     const layout = layoutOf(from);
     panes().forEach((pane) => {
       if (pane === from) return;
-      ['education', 'experience', 'projects'].forEach((list) => {
+      ['education', 'experience', 'projects', 'papers', 'slides'].forEach((list) => {
         const box = pane.querySelector('[data-ve-list="' + list + '"]');
         (layout[list] || []).forEach((id) => { const el = box && box.querySelector(':scope > [data-ve-id="' + id + '"]'); if (el) box.appendChild(el); });
       });
@@ -117,6 +138,12 @@
       handle.className = 've-handle';
       handle.innerHTML = GRIP;
       item.prepend(handle);
+      if (zoomKey(item)) {
+        const zoom = document.createElement('span');
+        zoom.className = 've-zoom';
+        zoom.innerHTML = '<button type="button" class="ve-zm">−</button><span class="ve-zv"></span><button type="button" class="ve-zp">+</button>';
+        item.append(zoom);
+      }
       if (item.dataset.veSkill) {
         const pic = document.createElement('button');
         pic.type = 'button';
@@ -126,6 +153,14 @@
       }
     }));
     relabel();
+  };
+  const showZoom = () => document.querySelectorAll('.ve-zoom').forEach((box) => {
+    box.querySelector('.ve-zv').textContent = Math.round(zoomOf(box.parentElement) * 100) + '%';
+  });
+  const setZoom = (key, z) => {
+    const value = String(Math.round(Math.max(0.5, Math.min(2, z)) * 100) / 100);
+    panes().forEach((pane) => pane.querySelectorAll(ITEM).forEach((item) => { if (zoomKey(item) === key) item.style.setProperty('--icon-z', value); }));
+    showZoom();
   };
   const showLogo = (name, url) => {
     panes().forEach((pane) => pane.querySelectorAll('[data-ve-skill]').forEach((item) => {
@@ -187,6 +222,8 @@
     bar.querySelector('.ve-exit').textContent = tr('exit');
     document.querySelectorAll('.ve-handle').forEach((h) => { h.setAttribute('aria-label', tr('handle')); h.title = tr('handle'); });
     document.querySelectorAll('.ve-logo').forEach((h) => { h.setAttribute('aria-label', tr('logo')); h.title = tr('logo'); });
+    document.querySelectorAll('.ve-zm').forEach((h) => { h.setAttribute('aria-label', tr('zoomOut')); h.title = tr('zoomOut'); });
+    document.querySelectorAll('.ve-zp').forEach((h) => { h.setAttribute('aria-label', tr('zoomIn')); h.title = tr('zoomIn'); });
   }
   function refresh() {
     const d = dirty();
@@ -379,7 +416,7 @@
   document.addEventListener('pointerdown', (ev) => {
     if (drag || saving) return;
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-    if (ev.target.closest('.ve-logo, .ve-bar, input, select, textarea')) return;
+    if (ev.target.closest('.ve-logo, .ve-zoom, .ve-bar, input, select, textarea')) return;
     const handle = ev.target.closest('.ve-handle');
     // Touch and pen drag only from the handle, so a finger on a card still scrolls the page
     if (!handle && ev.pointerType !== 'mouse') return;
@@ -409,6 +446,17 @@
 
   document.addEventListener('click', (ev) => {
     if (swallowClick) { ev.preventDefault(); ev.stopPropagation(); swallowClick = false; return; }
+    const zoomBtn = ev.target.closest('.ve-zm, .ve-zp');
+    if (zoomBtn) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const item = zoomBtn.closest(ITEM);
+      setZoom(zoomKey(item), zoomOf(item) + (zoomBtn.classList.contains('ve-zp') ? 0.1 : -0.1));
+      message = '';
+      refresh();
+      return;
+    }
+    if (ev.target.closest('.ve-zoom')) { ev.preventDefault(); ev.stopPropagation(); return; }
     const pic = ev.target.closest('.ve-logo');
     if (pic) {
       ev.preventDefault();
@@ -419,6 +467,14 @@
     }
     const handle = ev.target.closest('.ve-handle');
     if (handle) { ev.preventDefault(); ev.stopPropagation(); return; }
+    // A tap or click on a card selects it, which shows its zoom and logo controls (one card at a time)
+    const picked = ev.target.closest(ITEM);
+    if (picked && picked.closest(LIST) && !picked.closest('.pane').hidden) {
+      document.querySelectorAll('.ve-sel').forEach((el) => { if (el !== picked) el.classList.remove('ve-sel'); });
+      picked.classList.add('ve-sel');
+    } else if (!ev.target.closest('.ve-bar')) {
+      document.querySelectorAll('.ve-sel').forEach((el) => el.classList.remove('ve-sel'));
+    }
     // Links inside the cards don't navigate away from the editor
     const link = ev.target.closest('a[href]');
     if (link && link.closest(ITEM)) ev.preventDefault();
@@ -445,7 +501,9 @@
     refresh();
   });
 
+  zoomInit = zoomMap(activePane());
   decorate();
+  showZoom();
   baseline = JSON.stringify(layoutOf(activePane()));
   refresh();
 })();
