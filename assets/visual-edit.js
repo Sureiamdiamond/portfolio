@@ -16,19 +16,19 @@
   const TEXT = {
     fa: {
       title: 'ویرایش ویژوال',
-      hint: 'کارت‌ها را با موس بکشید؛ روی گوشی از دستگیره‌ی ⠿ بگیرید. برای بردن یک مهارت داخل گروه، آن را وسط کارت گروه رها کنید.',
+      hint: 'روی هر متن بزنید تا همان‌جا ویرایشش کنید. کارت‌ها را با موس بکشید؛ روی گوشی از دستگیره‌ی ⠿ بگیرید. برای بردن یک مهارت داخل گروه، آن را وسط کارت گروه رها کنید.',
       save: 'ذخیره', saving: 'در حال ذخیره…', undo: 'برگرداندن', exit: 'خروج',
       saved: 'ذخیره شد. سایت حالا همین شکل است.', unsaved: 'تغییرات ذخیره نشده دارید', none: 'تغییری نیست',
       failed: 'ذخیره نشد: ', offline: 'اتصال برقرار نشد. دوباره امتحان کنید.',
-      handle: 'جابه‌جا کردن (موس یا کلیدهای جهت)', logo: 'عوض کردن لوگو', zoomIn: 'بزرگ‌تر کردن آیکون', zoomOut: 'کوچک‌تر کردن آیکون', leave: 'تغییرات ذخیره نشده از بین می‌رود.',
+      handle: 'جابه‌جا کردن (موس یا کلیدهای جهت)', logo: 'عوض کردن لوگو', zoomIn: 'بزرگ‌تر کردن آیکون', full: 'همه‌ی جزئیات در پنل (لینک‌ها، تگ‌ها، فایل‌ها)', zoomOut: 'کوچک‌تر کردن آیکون', leave: 'تغییرات ذخیره نشده از بین می‌رود.',
     },
     en: {
       title: 'Visual edit',
-      hint: 'Drag cards with the mouse; on a phone, hold the ⠿ handle. To put a skill inside a group, drop it on the middle of the group card.',
+      hint: 'Click any text to edit it in place. Drag cards with the mouse; on a phone, hold the ⠿ handle. To put a skill inside a group, drop it on the middle of the group card.',
       save: 'Save', saving: 'Saving…', undo: 'Undo changes', exit: 'Exit',
       saved: 'Saved. The site now looks like this.', unsaved: 'You have unsaved changes', none: 'No changes',
       failed: 'Not saved: ', offline: 'Could not connect. Try again.',
-      handle: 'Move (mouse or arrow keys)', logo: 'Change logo', zoomIn: 'Bigger icon', zoomOut: 'Smaller icon', leave: 'Unsaved changes will be lost.',
+      handle: 'Move (mouse or arrow keys)', logo: 'Change logo', zoomIn: 'Bigger icon', full: 'All details in the panel (links, tags, files)', zoomOut: 'Smaller icon', leave: 'Unsaved changes will be lost.',
     },
   };
   const tr = (key) => TEXT[fa() ? 'fa' : 'en'][key];
@@ -129,6 +129,8 @@
   // ---- Handles and logo buttons ----
   const GRIP = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><g fill="currentColor"><circle cx="5.5" cy="3.5" r="1.4"/><circle cx="10.5" cy="3.5" r="1.4"/><circle cx="5.5" cy="8" r="1.4"/><circle cx="10.5" cy="8" r="1.4"/><circle cx="5.5" cy="12.5" r="1.4"/><circle cx="10.5" cy="12.5" r="1.4"/></g></svg>';
   const PIC = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/></svg>';
+  const PEN = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>';
+  const FULL_TABLE = { education: 'timeline', experience: 'timeline', projects: 'projects', papers: 'papers', slides: 'presentations' };
   const pendingLogos = new Map(); // lowercase skill name -> { name, file, url }
   const decorate = () => {
     panes().forEach((pane) => pane.querySelectorAll(ITEM).forEach((item) => {
@@ -143,6 +145,16 @@
         zoom.className = 've-zoom';
         zoom.innerHTML = '<button type="button" class="ve-zm">−</button><span class="ve-zv"></span><button type="button" class="ve-zp">+</button>';
         item.append(zoom);
+      }
+      const table = FULL_TABLE[item.parentElement.dataset.veList];
+      if (table && item.dataset.veId) {
+        const full = document.createElement('a');
+        full.className = 've-full';
+        full.href = 'admin/index.php?t=' + table + '&id=' + item.dataset.veId;
+        full.target = '_blank';
+        full.rel = 'noopener';
+        full.innerHTML = PEN;
+        item.prepend(full);
       }
       if (item.dataset.veSkill) {
         const pic = document.createElement('button');
@@ -371,6 +383,58 @@
     pic.src = url;
   };
 
+  // ---- Texts edited in place: a click turns the text into an editable field; Save writes every changed text ----
+  const pendingTexts = new Map(); // "table:id:field" -> new text
+  let editing = null;
+  const textOf = (el) => el.innerText.replace(/\u00a0/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  const startText = (el, ev) => {
+    if (editing) editing.blur();
+    if (el.dataset.veOrig === undefined) el.dataset.veOrig = textOf(el);
+    el.dataset.veHtml = el.dataset.veHtml || el.innerHTML;
+    try { el.contentEditable = 'plaintext-only'; } catch (e) { el.contentEditable = 'true'; }
+    if (el.contentEditable !== 'plaintext-only') el.contentEditable = 'true';
+    editing = el;
+    el.focus();
+    // Put the caret where the click was
+    const pos = ev && document.caretRangeFromPoint ? document.caretRangeFromPoint(ev.clientX, ev.clientY) : null;
+    const sel = window.getSelection();
+    if (pos && el.contains(pos.startContainer)) { sel.removeAllRanges(); sel.addRange(pos); }
+  };
+  const noteText = (el) => {
+    const key = el.dataset.veText;
+    const now = textOf(el);
+    if (now === el.dataset.veOrig) pendingTexts.delete(key); else pendingTexts.set(key, now);
+    el.classList.toggle('ve-text-changed', pendingTexts.has(key));
+    message = '';
+    refresh();
+  };
+  const endText = (el) => {
+    el.removeAttribute('contenteditable');
+    if (editing === el) editing = null;
+    noteText(el);
+  };
+  document.addEventListener('input', (ev) => { if (ev.target === editing) noteText(editing); });
+  document.addEventListener('focusout', (ev) => { if (ev.target === editing) endText(ev.target); });
+  document.addEventListener('keydown', (ev) => {
+    if (!editing || ev.target !== editing) return;
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      editing.innerHTML = editing.dataset.veHtml;
+      editing.blur();
+    } else if (ev.key === 'Enter' && !editing.hasAttribute('data-ve-multi')) {
+      ev.preventDefault();
+      editing.blur();
+    }
+  });
+  // Paste as plain text, without the formatting of the page it came from
+  document.addEventListener('paste', (ev) => {
+    if (!editing || !editing.contains(ev.target)) return;
+    ev.preventDefault();
+    let text = (ev.clipboardData || window.clipboardData).getData('text/plain');
+    if (!editing.hasAttribute('data-ve-multi')) text = text.replace(/\s*\n\s*/g, ' ');
+    document.execCommand('insertText', false, text);
+  });
+
   // ---- Save bar ----
   const bar = document.createElement('div');
   bar.className = 've-bar';
@@ -383,7 +447,7 @@
   let saving = false;
   let message = '';
   let baseline = JSON.stringify(layoutOf(activePane()));
-  const dirty = () => JSON.stringify(layoutOf(activePane())) !== baseline || pendingLogos.size > 0;
+  const dirty = () => JSON.stringify(layoutOf(activePane())) !== baseline || pendingLogos.size > 0 || pendingTexts.size > 0;
   function relabel() {
     bar.dir = fa() ? 'rtl' : 'ltr';
     bar.querySelector('.ve-title').textContent = tr('title');
@@ -393,6 +457,7 @@
     bar.querySelector('.ve-exit').textContent = tr('exit');
     document.querySelectorAll('.ve-handle').forEach((h) => { h.setAttribute('aria-label', tr('handle')); h.title = tr('handle'); });
     document.querySelectorAll('.ve-logo').forEach((h) => { h.setAttribute('aria-label', tr('logo')); h.title = tr('logo'); });
+    document.querySelectorAll('.ve-full').forEach((h) => { h.setAttribute('aria-label', tr('full')); h.title = tr('full'); });
     document.querySelectorAll('.ve-zm').forEach((h) => { h.setAttribute('aria-label', tr('zoomOut')); h.title = tr('zoomOut'); });
     document.querySelectorAll('.ve-zp').forEach((h) => { h.setAttribute('aria-label', tr('zoomIn')); h.title = tr('zoomIn'); });
   }
@@ -412,7 +477,10 @@
     refresh();
     const body = new FormData();
     body.append('csrf', csrfMeta.content);
-    body.append('layout', JSON.stringify(layoutOf(activePane())));
+    if (editing) editing.blur();
+    const layout = layoutOf(activePane());
+    if (pendingTexts.size) layout.texts = Array.from(pendingTexts, ([key, v]) => { const [t, id, f] = key.split(':'); return { t, id: Number(id), f, v }; });
+    body.append('layout', JSON.stringify(layout));
     let n = 0;
     pendingLogos.forEach((entry) => { body.append('logo_' + n, entry.file, entry.file.name); body.append('logo_name_' + n, entry.name); n += 1; });
     fetch('admin/visual.php', { method: 'POST', body, credentials: 'same-origin' })
@@ -422,6 +490,7 @@
         if (!data.ok) { message = tr('failed') + (data.error || ''); relabel(); refresh(); return; }
         baseline = JSON.stringify(layoutOf(activePane()));
         pendingLogos.clear();
+        pendingTexts.clear();
         message = tr('saved');
         relabel();
         refresh();
@@ -587,7 +656,7 @@
   document.addEventListener('pointerdown', (ev) => {
     if (drag || saving) return;
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-    if (ev.target.closest('.ve-logo, .ve-zoom, .ve-bar, input, select, textarea')) return;
+    if (ev.target.closest('.ve-logo, .ve-full, .ve-zoom, .ve-bar, input, select, textarea, [contenteditable]')) return;
     const handle = ev.target.closest('.ve-handle');
     // Touch and pen drag only from the handle, so a finger on a card still scrolls the page
     if (!handle && ev.pointerType !== 'mouse') return;
@@ -638,6 +707,12 @@
     }
     const handle = ev.target.closest('.ve-handle');
     if (handle) { ev.preventDefault(); ev.stopPropagation(); return; }
+    if (ev.target.closest('.ve-full')) return;
+    const textEl = ev.target.closest('[data-ve-text]');
+    if (textEl && !textEl.closest('.pane').hidden) {
+      ev.preventDefault();
+      if (textEl !== editing) startText(textEl, ev);
+    }
     // A tap or click on a card selects it, which shows its zoom and logo controls (one card at a time)
     const picked = ev.target.closest(ITEM);
     if (picked && picked.closest(LIST) && !picked.closest('.pane').hidden) {
