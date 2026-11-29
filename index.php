@@ -36,15 +36,19 @@ if (isset($_GET['edit']) && isset($_COOKIE[session_name()])) {
     }
 }
 define('VE_EDIT', $editMode);
-// Projects hidden in /admin are left out of the public page (cards and IDE view)
-$projects = $pdo->query("SELECT * FROM projects WHERE COALESCE(hidden, '') <> '1' ORDER BY sort, id DESC")->fetchAll();
+// Items hidden in /admin or the visual editor are left out of the public page (the IDE view never shows hidden projects).
+// The visual editor still shows them, faded, so they can be shown again.
+$isShown = fn(array $row) => VE_EDIT || ($row['hidden'] ?? '') !== '1';
+$cardProjects = $pdo->query('SELECT * FROM projects ORDER BY sort, id DESC')->fetchAll();
+$projects = array_values(array_filter($cardProjects, fn($p) => ($p['hidden'] ?? '') !== '1'));
+$cardProjects = array_values(array_filter($cardProjects, $isShown));
 $projectShots = [];
 foreach ($pdo->query('SELECT project_id, path FROM project_media ORDER BY sort, id') as $shot) {
     $projectShots[$shot['project_id']][] = $shot['path'];
 }
-$papers = $pdo->query('SELECT * FROM papers ORDER BY sort, year DESC, id DESC')->fetchAll();
-$slides = $pdo->query('SELECT * FROM presentations ORDER BY sort, year DESC, id DESC')->fetchAll();
-$timeline = $pdo->query('SELECT * FROM timeline ORDER BY sort, id DESC')->fetchAll();
+$papers = array_values(array_filter($pdo->query('SELECT * FROM papers ORDER BY sort, year DESC, id DESC')->fetchAll(), $isShown));
+$slides = array_values(array_filter($pdo->query('SELECT * FROM presentations ORDER BY sort, year DESC, id DESC')->fetchAll(), $isShown));
+$timeline = array_values(array_filter($pdo->query('SELECT * FROM timeline ORDER BY sort, id DESC')->fetchAll(), $isShown));
 $education = array_values(array_filter($timeline, fn($t) => $t['kind'] === 'education'));
 $experience = array_values(array_filter($timeline, fn($t) => $t['kind'] === 'experience'));
 // Hero photo uploaded in /admin (a transparent PNG or WebP); empty means the built-in cutout
@@ -152,7 +156,7 @@ function render_pane(string $lang, array $shared): array {
           <?php foreach ($items as $index => $item):
             $current = str_contains(strtolower((string) $item['period']), 'now');
           ?>
-            <li class="tl-item reveal<?= $current ? ' is-current' : '' ?>" data-ve-id="<?= (int) $item['id'] ?>" style="--dot-o: <?= timeline_dot_opacity(count($items) - 1 - $index) ?>;<?= icon_zoom_style('tl:' . (int) $item['id']) ?>">
+            <li class="tl-item reveal<?= $current ? ' is-current' : '' ?>"<?= ve_hidden_attr($item) ?> data-ve-id="<?= (int) $item['id'] ?>" style="--dot-o: <?= timeline_dot_opacity(count($items) - 1 - $index) ?>;<?= icon_zoom_style('tl:' . (int) $item['id']) ?>">
               <article class="tl-card">
                 <?= org_tile($item, $lang) ?>
                 <div class="tl-body">
@@ -177,6 +181,11 @@ function render_pane(string $lang, array $shared): array {
       $skillLogos = json_decode((string) ($profile['skill_logos'] ?? ''), true);
       $skillLogoOpts = json_decode((string) ($profile['skill_logo_opts'] ?? ''), true);
       $skills = skill_items(loc($profile, 'skills', $lang), is_array($skillLogos) ? $skillLogos : [], is_array($skillLogoOpts) ? $skillLogoOpts : []);
+      if (!VE_EDIT) {
+          // A hidden skill is left out, and so are the skills inside a hidden group
+          $hiddenSkills = array_fill_keys(array_map(fn($s) => strtolower($s['name']), array_filter($skills, fn($s) => $s['hidden'])), true);
+          $skills = array_values(array_filter($skills, fn($s) => !$s['hidden'] && !isset($hiddenSkills[strtolower($s['parent'])])));
+      }
       $skillGroups = skill_groups($skills);
       $languages = language_items(loc($profile, 'languages', $lang));
       $languageGroups = skill_groups($languages);
@@ -226,13 +235,13 @@ function render_pane(string $lang, array $shared): array {
 
     <div class="pv-normal view-normal" id="view-normal">
       <div class="grid" data-ve-list="projects">
-        <?php foreach ($projects as $p): $shots = $projectShots[$p['id']] ?? []; ?>
+        <?php foreach ($cardProjects as $p): $shots = $projectShots[$p['id']] ?? []; ?>
           <?php
             // The card's links: one direct link, or a small list when the project has several (see project_options).
             $options = project_options($p, $lang);
             $primary = $options[0][1] ?? '';
           ?>
-          <article class="card pcard" data-ve-id="<?= (int) $p['id'] ?>" style="<?= icon_zoom_style('project:' . (int) $p['id']) ?>" data-kind="<?= e($p['kind']) ?>" data-project="<?= e($p['title']) ?>">
+          <article class="card pcard"<?= ve_hidden_attr($p) ?> data-ve-id="<?= (int) $p['id'] ?>" style="<?= icon_zoom_style('project:' . (int) $p['id']) ?>" data-kind="<?= e($p['kind']) ?>" data-project="<?= e($p['title']) ?>">
             <?php if ($shots): ?>
               <figure class="pcard-shot"><img src="<?= e($shots[0]) ?>" alt="" loading="lazy"></figure>
             <?php endif; ?>
@@ -264,7 +273,7 @@ function render_pane(string $lang, array $shared): array {
           </article>
         <?php endforeach; ?>
       </div>
-      <?php if (!$projects): ?><p class="muted"><?= e(t('empty_projects', $lang)) ?></p><?php endif; ?>
+      <?php if (!$cardProjects): ?><p class="muted"><?= e(t('empty_projects', $lang)) ?></p><?php endif; ?>
     </div>
 
     <div class="bin-term" aria-hidden="true">
@@ -318,7 +327,7 @@ guest@parsa:~$ <span class="bin-caret">▌</span></pre>
     <h2><?= e(t('papers', $lang)) ?></h2>
     <div class="media-grid media-rows" data-ve-list="papers">
     <?php foreach ($papers as $paper): $files = json_decode((string) ($paper['files'] ?? ''), true) ?: []; ?>
-      <article class="media-card" data-ve-id="<?= (int) $paper['id'] ?>">
+      <article class="media-card"<?= ve_hidden_attr($paper) ?> data-ve-id="<?= (int) $paper['id'] ?>">
         <div class="media-thumb"><?php if (!empty($paper['cover'])): ?><img class="media-cover" src="<?= e($paper['cover']) ?>" alt="" width="640" height="400" loading="lazy" decoding="async"><?php endif; ?></div>
         <div class="media-body">
           <h3><span<?= ve_text('papers', (int) $paper['id'], 'title', $lang) ?>><?= e(loc($paper, 'title', $lang)) ?></span><?php if (trim(($paper['venue'] ?? '') . ' ' . ($paper['year'] ?? '')) !== ''): ?> <span class="media-date"><?= e(trim(($paper['venue'] ?? '') . ' ' . ($paper['year'] ?? ''))) ?></span><?php endif; ?></h3>
@@ -355,7 +364,7 @@ guest@parsa:~$ <span class="bin-caret">▌</span></pre>
     <h2><?= e(t('presentations', $lang)) ?></h2>
     <div class="media-grid media-squares" data-ve-list="slides">
     <?php foreach ($slides as $s): ?>
-      <article class="media-card" data-ve-id="<?= (int) $s['id'] ?>">
+      <article class="media-card"<?= ve_hidden_attr($s) ?> data-ve-id="<?= (int) $s['id'] ?>">
         <div class="media-thumb"><?php if (!empty($s['cover'])): ?><img class="media-cover" src="<?= e($s['cover']) ?>" alt="" width="640" height="400" loading="lazy" decoding="async"><?php endif; ?></div>
         <div class="media-body">
           <h3<?= ve_text('presentations', (int) $s['id'], 'title', $lang) ?>><?= e(loc($s, 'title', $lang)) ?></h3>
@@ -438,7 +447,7 @@ function suffix_ids(string $html, string $suffix): string {
 }
 
 $lang = current_lang();
-$shared = compact('pdo', 'profile', 'projects', 'projectShots', 'papers', 'slides', 'education', 'experience', 'heroPhoto', 'assetVersion');
+$shared = compact('pdo', 'profile', 'projects', 'cardProjects', 'projectShots', 'papers', 'slides', 'education', 'experience', 'heroPhoto', 'assetVersion');
 $panes = ['en' => render_pane('en', $shared), 'fa' => render_pane('fa', $shared)];
 $descs = ['en' => site_description($panes['en'], $profile), 'fa' => site_description($panes['fa'], $profile)];
 $titles = ['en' => $panes['en']['title'], 'fa' => $panes['fa']['title']];

@@ -415,6 +415,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach ($spec['fields'] as $field) {
                     $data[$field] = trim((string) ($_POST[$field] ?? ''));
                 }
+                // An entry needs a title: when the English one is empty the Persian one is used, and both empty is refused
+                if (array_key_exists('title', $data)) {
+                    if ($data['title'] === '') {
+                        $data['title'] = $data['title_fa'] ?? '';
+                    }
+                    if ($data['title'] === '') {
+                        throw new RuntimeException(t('ve.need_title'));
+                    }
+                }
                 // Store and website links are saved clean (no invisible characters from a paste, https:// on a bare domain)
                 if ($type === 'projects') {
                     foreach (['url', 'github_url', 'appstore_url', 'playstore_url', 'bazaar_url'] as $linkField) {
@@ -857,6 +866,7 @@ if ($loggedIn) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<script>(function(){try{var t=localStorage.getItem("admin-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
 <title><?= e(t('login.title')) ?></title>
 <link rel="stylesheet" href="admin.css?v=<?= substr(md5((string) @file_get_contents(__DIR__ . '/admin.css')), 0, 8) ?>">
 <script>const ADMIN_T = <?= json_encode(['photo' => t('profile.photo_hint'), 'cv' => t('profile.cv_label'), 'kb' => 'KB', 'previewFailed' => t('theme.preview_failed')], JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;</script>
@@ -899,7 +909,7 @@ if ($loggedIn) {
   array_push($navItems, ['info', t('nav.info')], ['library', t('nav.library')], ['files', t('nav.files')], ['pfiles', t('nav.pfiles')], ['theme', t('nav.theme')], ['password', t('nav.password')]);
   ?>
   <aside class="side">
-    <a class="brand" href="index.php"><span class="brand-mark" aria-hidden="true">پ</span><span><?= e(t('nav.panel')) ?></span></a>
+    <a class="brand" href="index.php"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></span><span><?= e(t('nav.panel')) ?></span></a>
     <nav class="side-nav" aria-label="<?= e(t('login.title')) ?>">
       <?php foreach ($navItems as [$key, $label]): ?>
         <a href="index.php?t=<?= $key ?>" class="<?= $tab === $key ? 'on' : '' ?>"<?= $tab === $key ? ' aria-current="page"' : '' ?>><svg viewBox="0 0 24 24" aria-hidden="true"><path d="<?= $navIcons[$key] ?? 'M4 12h16' ?>"/></svg><span><?= e($label) ?></span></a>
@@ -909,6 +919,7 @@ if ($loggedIn) {
       <a class="button primary" href="../index.php?edit=1" target="_blank"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l11-11-4-4L4 16zM14 6l4 4"/></svg><span><?= e(t('nav.visual')) ?></span></a>
       <a class="button" href="../index.php" target="_blank"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M19 14v6H4V5h6"/></svg><span><?= e(t('nav.view_site')) ?></span></a>
       <div class="side-foot">
+        <button type="button" class="theme-toggle" id="admin-theme" aria-label="<?= e(t('panel.theme')) ?>" title="<?= e(t('panel.theme')) ?>"><span data-mode="system"><?= e(t('panel.theme_system')) ?></span><span data-mode="light"><?= e(t('panel.theme_light')) ?></span><span data-mode="dark"><?= e(t('panel.theme_dark')) ?></span></button>
         <span class="lang-nav" aria-label="<?= e(t('lang.label')) ?>"><?= admin_lang_links() ?></span>
         <form method="post" class="inline">
           <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
@@ -937,9 +948,9 @@ if ($loggedIn) {
           <option value="<?= e($key) ?>" <?= $current['theme_preset'] === $key ? 'selected' : '' ?>><?= e(t('preset.' . $key) . marker($key, $current['theme_preset'], 'electric')) ?></option>
         <?php endforeach; ?>
       </select>
-      <div class="swatches" aria-hidden="true">
+      <div class="swatches" role="group" aria-label="<?= e(t('theme.preset')) ?>">
         <?php foreach (THEME_PRESETS as $key => $preset): if ($key === 'custom') continue; ?>
-          <span title="<?= e(t('preset.' . $key)) ?>" style="background:linear-gradient(135deg,<?= e($preset['light']) ?>,<?= e($preset['accent']) ?>)"></span>
+          <button type="button" class="swatch" data-preset="<?= e($key) ?>" aria-pressed="<?= $current['theme_preset'] === $key ? 'true' : 'false' ?>" title="<?= e(t('preset.' . $key)) ?>" aria-label="<?= e(t('preset.' . $key)) ?>" style="background:linear-gradient(135deg,<?= e($preset['light']) ?>,<?= e($preset['accent']) ?>)"></button>
         <?php endforeach; ?>
       </div>
       <label for="t-primary"><?= e(t('theme.primary')) ?></label>
@@ -1057,6 +1068,45 @@ if ($loggedIn) {
           form.theme_bg_y.value = p.y;
         });
         bgFields.forEach((name) => form[name].addEventListener('input', () => { bgPreset.value = 'custom'; }));
+        // The palette drives the hero behind the photo: picking a colour (swatch or custom) sets the hero gradient from it
+        const palettes = <?= json_encode(THEME_PRESETS, JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+        const darker = (hex, k) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(hex.substr(i, 2), 16) * (1 - k)).toString(16).padStart(2, '0')).join('');
+        const syncHero = (light, accent) => {
+          form.theme_bg_c1.value = accent;
+          form.theme_bg_c2.value = light;
+          form.theme_bg_c3.value = darker(light, 0.45);
+          form.theme_bg_type.value = 'radial';
+          bgPreset.value = 'custom';
+        };
+        const changed = () => form.dispatchEvent(new Event('change', { bubbles: true }));
+        document.querySelectorAll('.swatch').forEach((btn) => btn.addEventListener('click', () => {
+          const p = palettes[btn.dataset.preset];
+          if (!p) return;
+          form.theme_preset.value = btn.dataset.preset;
+          form.theme_primary.value = p.light;
+          form.theme_accent.value = p.accent;
+          syncHero(p.light, p.accent);
+          document.querySelectorAll('.swatch').forEach((other) => other.setAttribute('aria-pressed', String(other === btn)));
+          changed();
+        }));
+        form.theme_preset.addEventListener('change', () => {
+          const p = palettes[form.theme_preset.value];
+          if (!p) return;
+          form.theme_primary.value = p.light;
+          form.theme_accent.value = p.accent;
+          syncHero(p.light, p.accent);
+          document.querySelectorAll('.swatch').forEach((other) => other.setAttribute('aria-pressed', String(other.dataset.preset === form.theme_preset.value)));
+          changed();
+        });
+        // Custom colours: the hero follows them too
+        const customColour = () => {
+          form.theme_preset.value = 'custom';
+          syncHero(form.theme_primary.value, form.theme_accent.value);
+          document.querySelectorAll('.swatch').forEach((other) => other.setAttribute('aria-pressed', 'false'));
+          changed();
+        };
+        form.theme_primary.addEventListener('input', customColour);
+        form.theme_accent.addEventListener('input', customColour);
         form.theme_bg_angle.addEventListener('input', () => { document.getElementById('t-bg-angle-out').textContent = form.theme_bg_angle.value; });
         form.theme_bg_x.addEventListener('input', () => { document.getElementById('t-bg-x-out').textContent = form.theme_bg_x.value; });
         form.theme_bg_y.addEventListener('input', () => { document.getElementById('t-bg-y-out').textContent = form.theme_bg_y.value; });
@@ -1658,7 +1708,8 @@ if ($loggedIn) {
       <?php foreach ($rows as $row): ?>
         <div class="row">
           <?php $isHidden = $tab === 'projects' && ($row['hidden'] ?? '') === '1'; ?>
-          <span<?= $isHidden ? ' style="opacity:.55"' : '' ?>><?= e($row['title']) ?> <span class="muted"><?= e((string) ($row['year'] ?? $row['kind'] ?? '')) ?></span><?php if ($isHidden): ?> <span class="muted">(<?= e(t('project.hidden')) ?>)</span><?php endif; ?></span>
+          <?php $rowTitle = trim((string) ($row['title'] ?? '')) ?: trim((string) ($row['title_fa'] ?? '')) ?: '#' . (int) $row['id']; ?>
+          <span<?= $isHidden ? ' style="opacity:.55"' : '' ?>><?= e($rowTitle) ?> <span class="muted"><?= e((string) ($row['year'] ?? $row['kind'] ?? '')) ?></span><?php if ($isHidden): ?> <span class="muted">(<?= e(t('project.hidden')) ?>)</span><?php endif; ?></span>
           <span>
             <?php if ($tab === 'projects'): ?>
             <form method="post" class="inline">
@@ -1721,6 +1772,76 @@ if ($loggedIn) {
 
   <?php endif; ?>
   </div>
+  <script>
+    // Admin theme: system (default), light or dark; the choice is remembered in this browser
+    (() => {
+      const btn = document.getElementById('admin-theme');
+      const modes = ['system', 'light', 'dark'];
+      const current = () => document.documentElement.getAttribute('data-theme') || 'system';
+      const show = () => { const m = current(); btn.dataset.mode = m; btn.querySelectorAll('span').forEach((s) => { s.hidden = s.dataset.mode !== m; }); };
+      btn.addEventListener('click', () => {
+        const next = modes[(modes.indexOf(current()) + 1) % modes.length];
+        if (next === 'system') { document.documentElement.removeAttribute('data-theme'); localStorage.removeItem('admin-theme'); }
+        else { document.documentElement.setAttribute('data-theme', next); localStorage.setItem('admin-theme', next); }
+        show();
+      });
+      show();
+    })();
+  </script>
+  <script>
+    // Two-column pages (form + preview): drag the bar between them (or focus it and use the arrow keys) to set the form's width.
+    // The width is kept in this browser for each page; a double click goes back to the default.
+    (() => {
+      const tab = new URLSearchParams(location.search).get('t') || 'profile';
+      document.querySelectorAll('.split').forEach((split, index) => {
+        if (split.children.length !== 2) return;
+        const key = 'admin-split:' + tab + ':' + index;
+        const bar = document.createElement('div');
+        bar.className = 'split-handle';
+        bar.tabIndex = 0;
+        bar.setAttribute('role', 'separator');
+        bar.setAttribute('aria-orientation', 'vertical');
+        bar.title = <?= json_encode(t('split.resize'), JSON_UNESCAPED_UNICODE) ?>;
+        bar.setAttribute('aria-label', bar.title);
+        split.children[0].after(bar);
+        const set = (px) => {
+          const rect = split.getBoundingClientRect();
+          const width = Math.round(Math.max(320, Math.min(rect.width - 320, px)));
+          split.style.setProperty('--split-a', width + 'px');
+          return width;
+        };
+        const saved = Number(localStorage.getItem(key));
+        if (saved) set(saved);
+        const rtl = () => getComputedStyle(split).direction === 'rtl';
+        const fromPointer = (ev) => { const r = split.getBoundingClientRect(); return rtl() ? r.right - ev.clientX : ev.clientX - r.left; };
+        bar.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault();
+          bar.setPointerCapture(ev.pointerId);
+          document.documentElement.classList.add('split-dragging');
+          let width = 0;
+          const move = (e) => { width = set(fromPointer(e)); };
+          const up = () => {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', up);
+            window.removeEventListener('pointercancel', up);
+            document.documentElement.classList.remove('split-dragging');
+            if (width) localStorage.setItem(key, String(width));
+          };
+          window.addEventListener('pointermove', move);
+          window.addEventListener('pointerup', up);
+          window.addEventListener('pointercancel', up);
+        });
+        bar.addEventListener('keydown', (ev) => {
+          const dir = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
+          if (!dir) return;
+          ev.preventDefault();
+          const now = split.children[0].getBoundingClientRect().width;
+          localStorage.setItem(key, String(set(now + dir * (rtl() ? -24 : 24))));
+        });
+        bar.addEventListener('dblclick', () => { split.style.removeProperty('--split-a'); localStorage.removeItem(key); });
+      });
+    })();
+  </script>
 <?php endif; ?>
 </main>
 </body>
