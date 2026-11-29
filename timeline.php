@@ -21,11 +21,24 @@ function timeline_dot_opacity(int $fromOldest): string {
 
 /** In the visual editor, marks a text as editable in place: data-ve-text="table:id:field", with this language's field. Empty on the public page. */
 function ve_text(string $table, int $id, string $field, string $lang, bool $multi = false): string {
-    if (!defined('VE_EDIT') || !VE_EDIT) {
-        return '';
-    }
     $f = $lang === 'fa' && $field !== 'footer_text' ? $field . '_fa' : $field;
-    return ' data-ve-text="' . $table . ':' . $id . ':' . $f . '"' . ($multi ? ' data-ve-multi' : '');
+    $key = $table . ':' . $id . ':' . $f;
+    // Alignment and size chosen in the visual editor: stored per text and per language (the _fa field is its own key)
+    static $styles = null;
+    if ($styles === null) {
+        $raw = db()->query("SELECT v FROM profile WHERE k = 'text_style'")->fetchColumn();
+        $styles = is_string($raw) ? (json_decode($raw, true) ?: []) : [];
+    }
+    $st = is_array($styles[$key] ?? null) ? $styles[$key] : [];
+    $align = in_array($st['a'] ?? '', ['left', 'center', 'right'], true) ? $st['a'] : '';
+    $size = isset($st['s']) ? max(0.7, min(1.6, (float) $st['s'])) : 1.0;
+    $css = ($align !== '' ? 'text-align:' . $align . ';display:block;' : '') . (abs($size - 1.0) > 0.001 ? 'font-size:' . $size . 'em;' : '');
+    $style = $css !== '' ? ' style="' . $css . '"' : '';
+    if (!defined('VE_EDIT') || !VE_EDIT) {
+        return $style;
+    }
+    return ' data-ve-text="' . $key . '"' . ($multi ? ' data-ve-multi' : '')
+        . ' data-ve-base-align="' . $align . '" data-ve-base-size="' . $size . '"' . $style;
 }
 
 /** In the visual editor, marks an item hidden from visitors (faded there, so it can be shown again). */

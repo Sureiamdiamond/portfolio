@@ -356,6 +356,24 @@ try {
             $pdo->prepare("UPDATE $table SET $field = ? WHERE id = ?")->execute([$value, $id]);
         }
     }
+    // Alignment and size of texts: {"table:id:field": {a: left|center|right|'', s: 0.7–1.6}}; a default one is removed
+    if (is_array($data['text_styles'] ?? null)) {
+        $styleMap = json_decode((string) $pdo->query("SELECT v FROM profile WHERE k = 'text_style'")->fetchColumn() ?: '{}', true) ?: [];
+        foreach ($data['text_styles'] as $key => $st) {
+            $parts = explode(':', (string) $key, 3);
+            if (count($parts) !== 3 || !in_array($parts[2], $editable[$parts[0]] ?? [], true) || !ctype_digit($parts[1])) {
+                continue;
+            }
+            $align = is_array($st) && in_array($st['a'] ?? '', ['left', 'center', 'right'], true) ? $st['a'] : '';
+            $size = is_array($st) ? round(max(0.7, min(1.6, (float) ($st['s'] ?? 1))), 2) : 1.0;
+            if ($align === '' && $size === 1.0) {
+                unset($styleMap[(string) $key]);
+            } else {
+                $styleMap[(string) $key] = ['a' => $align, 's' => $size];
+            }
+        }
+        $pdo->prepare("INSERT OR REPLACE INTO profile (k, v) VALUES ('text_style', ?)")->execute([json_encode($styleMap ?: new stdClass(), JSON_UNESCAPED_UNICODE)]);
+    }
     $pdo->commit();
     foreach ($removeAfter as $old) {
         if (!upload_in_use($pdo, $old)) {
