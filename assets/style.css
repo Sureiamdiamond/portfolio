@@ -1074,10 +1074,10 @@ h2 { letter-spacing: -.02em; }
 /* ---- v4 bolder pass: left-set hero on desktop with a larger display name, a solid accent plane behind the portrait, a heavier section rhythm, and one staggered hero entrance. Phone layout keeps the photo first and the centred text. ---- */
 @media (min-width: 961px) {
   .hero { grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); gap: 56px; padding: 120px 0 104px; }
-  .hero-text { align-items: flex-start; text-align: start; }
+  .hero-text { align-items: center; text-align: center; }
   .hero-text .lead { max-width: 46ch; }
-  .hero-text .actions { justify-content: flex-start; }
-  .hero-text .loc { justify-content: flex-start; }
+  .hero-text .actions { justify-content: center; }
+  .hero-text .loc { justify-content: center; }
   .hero-text h1 { font-size: clamp(3.4rem, 7.4vw, 6.2rem); line-height: 1.02; letter-spacing: -.03em; margin-top: 26px; }
   .hero-art::before {
     content: ""; position: absolute; inset-block: 6% -4.2%; inset-inline-end: -10%; width: 78%; border-radius: 36px; z-index: 0;
