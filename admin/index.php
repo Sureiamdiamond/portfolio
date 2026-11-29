@@ -415,6 +415,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach ($spec['fields'] as $field) {
                     $data[$field] = trim((string) ($_POST[$field] ?? ''));
                 }
+                // An entry needs a title: when the English one is empty the Persian one is used, and both empty is refused
+                if (array_key_exists('title', $data)) {
+                    if ($data['title'] === '') {
+                        $data['title'] = $data['title_fa'] ?? '';
+                    }
+                    if ($data['title'] === '') {
+                        throw new RuntimeException(t('ve.need_title'));
+                    }
+                }
                 // Store and website links are saved clean (no invisible characters from a paste, https:// on a bare domain)
                 if ($type === 'projects') {
                     foreach (['url', 'github_url', 'appstore_url', 'playstore_url', 'bazaar_url'] as $linkField) {
@@ -1699,7 +1708,8 @@ if ($loggedIn) {
       <?php foreach ($rows as $row): ?>
         <div class="row">
           <?php $isHidden = $tab === 'projects' && ($row['hidden'] ?? '') === '1'; ?>
-          <span<?= $isHidden ? ' style="opacity:.55"' : '' ?>><?= e($row['title']) ?> <span class="muted"><?= e((string) ($row['year'] ?? $row['kind'] ?? '')) ?></span><?php if ($isHidden): ?> <span class="muted">(<?= e(t('project.hidden')) ?>)</span><?php endif; ?></span>
+          <?php $rowTitle = trim((string) ($row['title'] ?? '')) ?: trim((string) ($row['title_fa'] ?? '')) ?: '#' . (int) $row['id']; ?>
+          <span<?= $isHidden ? ' style="opacity:.55"' : '' ?>><?= e($rowTitle) ?> <span class="muted"><?= e((string) ($row['year'] ?? $row['kind'] ?? '')) ?></span><?php if ($isHidden): ?> <span class="muted">(<?= e(t('project.hidden')) ?>)</span><?php endif; ?></span>
           <span>
             <?php if ($tab === 'projects'): ?>
             <form method="post" class="inline">
