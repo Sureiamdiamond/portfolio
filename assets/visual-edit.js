@@ -186,19 +186,190 @@
   let pickFor = null;
   picker.addEventListener('change', () => {
     const file = picker.files && picker.files[0];
-    if (file && pickFor) {
-      const key = pickFor.toLowerCase();
-      const old = pendingLogos.get(key);
-      if (old) URL.revokeObjectURL(old.url);
-      const url = URL.createObjectURL(file);
-      pendingLogos.set(key, { name: pickFor, file, url });
-      showLogo(key, url);
-      refresh();
-    }
+    const name = pickFor;
     picker.value = '';
     pickFor = null;
+    if (!file || !name) return;
+    // The picture goes through the image editor (crop, background) before it is kept for Save
+    editImage(file, { square: true }, (edited) => {
+      const key = name.toLowerCase();
+      const old = pendingLogos.get(key);
+      if (old) URL.revokeObjectURL(old.url);
+      const url = URL.createObjectURL(edited);
+      pendingLogos.set(key, { name, file: edited, url });
+      showLogo(key, url);
+      refresh();
+    });
   });
   document.body.appendChild(picker);
+
+  // ---- Image editor: crop and background removal before an upload ----
+  const IMG = {
+    fa: { title: 'ویرایش عکس', square: 'کادر مربع', bg: 'حذف پس‌زمینه', tol: 'حساسیت', apply: 'تأیید', original: 'بدون ویرایش', cancel: 'انصراف', reset: 'کادر کامل', hint: 'کادر را بکشید یا از گوشه‌ها بزرگ و کوچک کنید.' },
+    en: { title: 'Edit picture', square: 'Square frame', bg: 'Remove background', tol: 'Sensitivity', apply: 'Apply', original: 'Use as is', cancel: 'Cancel', reset: 'Whole picture', hint: 'Drag the frame, or resize it from its corners.' },
+  };
+  const it = (key) => IMG[fa() ? 'fa' : 'en'][key];
+  // Background: the colour of the picture's edges, flood-filled inward within the sensitivity, with a soft edge
+  const removeBackground = (src, tol) => {
+    const w = src.width, h = src.height;
+    const ctx = src.getContext('2d');
+    const img = ctx.getImageData(0, 0, w, h);
+    const d = img.data;
+    const corners = [0, w - 1, (h - 1) * w, h * w - 1];
+    const ref = [0, 0, 0];
+    corners.forEach((i) => { ref[0] += d[i * 4] / 4; ref[1] += d[i * 4 + 1] / 4; ref[2] += d[i * 4 + 2] / 4; });
+    const dist = (i) => Math.hypot(d[i * 4] - ref[0], d[i * 4 + 1] - ref[1], d[i * 4 + 2] - ref[2]);
+    const gone = new Uint8Array(w * h);
+    const stack = [];
+    const seed = (i) => { if (!gone[i] && (d[i * 4 + 3] < 10 || dist(i) <= tol)) { gone[i] = 1; stack.push(i); } };
+    for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x); }
+    for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + w - 1); }
+    while (stack.length) {
+      const i = stack.pop();
+      const x = i % w, y = (i - x) / w;
+      if (x > 0) seed(i - 1);
+      if (x < w - 1) seed(i + 1);
+      if (y > 0) seed(i - w);
+      if (y < h - 1) seed(i + w);
+    }
+    const soft = 28;
+    for (let i = 0; i < w * h; i++) {
+      if (gone[i]) { d[i * 4 + 3] = 0; continue; }
+      const x = i % w, y = (i - x) / w;
+      const edge = (x > 0 && gone[i - 1]) || (x < w - 1 && gone[i + 1]) || (y > 0 && gone[i - w]) || (y < h - 1 && gone[i + w]);
+      if (edge) {
+        const k = Math.min(1, Math.max(0, (dist(i) - tol) / soft));
+        d[i * 4 + 3] = Math.round(d[i * 4 + 3] * (0.35 + 0.65 * k));
+      }
+    }
+    const out = document.createElement('canvas');
+    out.width = w;
+    out.height = h;
+    out.getContext('2d').putImageData(img, 0, 0);
+    return out;
+  };
+  const editImage = (file, opts, done) => {
+    const url = URL.createObjectURL(file);
+    const pic = new Image();
+    pic.onerror = () => { URL.revokeObjectURL(url); done(file); };
+    pic.onload = () => {
+      URL.revokeObjectURL(url);
+      // Work on a copy no larger than 1600px on its long side
+      const scale = Math.min(1, 1600 / Math.max(pic.naturalWidth, pic.naturalHeight));
+      const src = document.createElement('canvas');
+      src.width = Math.max(1, Math.round(pic.naturalWidth * scale));
+      src.height = Math.max(1, Math.round(pic.naturalHeight * scale));
+      src.getContext('2d').drawImage(pic, 0, 0, src.width, src.height);
+      let shown = src;
+      const W = src.width, H = src.height;
+      let square = !!opts.square;
+      const full = () => {
+        if (!square) return { x: 0, y: 0, w: W, h: H };
+        const side = Math.min(W, H);
+        return { x: (W - side) / 2, y: (H - side) / 2, w: side, h: side };
+      };
+      let crop = full();
+      const box = document.createElement('div');
+      box.className = 've-modal ve-imged';
+      box.dir = fa() ? 'rtl' : 'ltr';
+      box.innerHTML = '<div class="ve-form"><h3></h3><p class="ve-imged-hint"></p><div class="ve-stage"><canvas></canvas><div class="ve-crop"><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div></div>'
+        + '<div class="ve-imged-opts"><label class="ve-check"><input type="checkbox" class="ve-sq"> <span class="l-sq"></span></label><button type="button" class="ve-btn ve-reset"></button>'
+        + '<label class="ve-check"><input type="checkbox" class="ve-bg"> <span class="l-bg"></span></label><label class="ve-tol" hidden><span class="l-tol"></span> <input type="range" min="5" max="140" value="40"></label></div>'
+        + '<div class="ve-form-btns"><button type="button" class="ve-btn ve-save ve-apply"></button><button type="button" class="ve-btn ve-orig"></button><button type="button" class="ve-btn ve-cancel"></button></div></div>';
+      box.querySelector('h3').textContent = it('title');
+      box.querySelector('.ve-imged-hint').textContent = it('hint');
+      box.querySelector('.l-sq').textContent = it('square');
+      box.querySelector('.l-bg').textContent = it('bg');
+      box.querySelector('.l-tol').textContent = it('tol');
+      box.querySelector('.ve-reset').textContent = it('reset');
+      box.querySelector('.ve-apply').textContent = it('apply');
+      box.querySelector('.ve-orig').textContent = it('original');
+      box.querySelector('.ve-cancel').textContent = it('cancel');
+      const sq = box.querySelector('.ve-sq');
+      sq.checked = square;
+      const canvas = box.querySelector('canvas');
+      const frame = box.querySelector('.ve-crop');
+      const stage = box.querySelector('.ve-stage');
+      document.body.appendChild(box);
+      const maxW = Math.min(520, window.innerWidth - 72);
+      const maxH = Math.max(200, Math.min(window.innerHeight * 0.5, 460));
+      const k = Math.min(maxW / W, maxH / H, 4);
+      canvas.width = Math.round(W * k);
+      canvas.height = Math.round(H * k);
+      stage.style.width = canvas.width + 'px';
+      stage.style.height = canvas.height + 'px';
+      const draw = () => {
+        const c = canvas.getContext('2d');
+        c.clearRect(0, 0, canvas.width, canvas.height);
+        c.drawImage(shown, 0, 0, canvas.width, canvas.height);
+        frame.style.left = crop.x * k + 'px';
+        frame.style.top = crop.y * k + 'px';
+        frame.style.width = crop.w * k + 'px';
+        frame.style.height = crop.h * k + 'px';
+      };
+      draw();
+      // Frame: move from inside, resize from a corner; the square frame keeps its shape
+      let act = null;
+      frame.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        frame.setPointerCapture(ev.pointerId);
+        act = { corner: ev.target.dataset.c || '', x: ev.clientX, y: ev.clientY, start: { ...crop } };
+      });
+      frame.addEventListener('pointermove', (ev) => {
+        if (!act) return;
+        const dx = (ev.clientX - act.x) / k, dy = (ev.clientY - act.y) / k;
+        const s = act.start;
+        const min = 16;
+        if (!act.corner) {
+          crop.x = Math.min(W - s.w, Math.max(0, s.x + dx));
+          crop.y = Math.min(H - s.h, Math.max(0, s.y + dy));
+        } else {
+          let x1 = s.x, y1 = s.y, x2 = s.x + s.w, y2 = s.y + s.h;
+          if (act.corner.includes('w')) x1 = Math.min(x2 - min, Math.max(0, s.x + dx));
+          if (act.corner.includes('e')) x2 = Math.max(x1 + min, Math.min(W, x2 + dx));
+          if (act.corner.includes('n')) y1 = Math.min(y2 - min, Math.max(0, s.y + dy));
+          if (act.corner.includes('s')) y2 = Math.max(y1 + min, Math.min(H, y2 + dy));
+          if (square) {
+            const side = Math.min(x2 - x1, y2 - y1);
+            if (act.corner.includes('w')) x1 = x2 - side; else x2 = x1 + side;
+            if (act.corner.includes('n')) y1 = y2 - side; else y2 = y1 + side;
+          }
+          crop = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+        }
+        draw();
+      });
+      const stop = () => { act = null; };
+      frame.addEventListener('pointerup', stop);
+      frame.addEventListener('pointercancel', stop);
+      sq.addEventListener('change', () => { square = sq.checked; crop = full(); draw(); });
+      box.querySelector('.ve-reset').addEventListener('click', () => { crop = full(); draw(); });
+      const bg = box.querySelector('.ve-bg');
+      const tolBox = box.querySelector('.ve-tol');
+      const tol = tolBox.querySelector('input');
+      let timer = 0;
+      const rebuild = () => { shown = bg.checked ? removeBackground(src, Number(tol.value)) : src; draw(); };
+      bg.addEventListener('change', () => { tolBox.hidden = !bg.checked; rebuild(); });
+      tol.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(rebuild, 120); });
+      const close = () => box.remove();
+      box.querySelector('.ve-cancel').addEventListener('click', close);
+      box.querySelector('.ve-orig').addEventListener('click', () => { close(); done(file); });
+      box.querySelector('.ve-apply').addEventListener('click', () => {
+        // Output: the framed part, at most 1024px on its long side, as PNG (keeps the transparency)
+        const f = Math.min(1, 1024 / Math.max(crop.w, crop.h));
+        const out = document.createElement('canvas');
+        out.width = Math.max(1, Math.round(crop.w * f));
+        out.height = Math.max(1, Math.round(crop.h * f));
+        out.getContext('2d').drawImage(shown, crop.x, crop.y, crop.w, crop.h, 0, 0, out.width, out.height);
+        out.toBlob((blob) => {
+          close();
+          if (!blob) { done(file); return; }
+          const base = (file.name || 'image').replace(/\.[^.]+$/, '');
+          done(new File([blob], base + '.png', { type: 'image/png' }));
+        }, 'image/png');
+      });
+    };
+    pic.src = url;
+  };
 
   // ---- Save bar ----
   const bar = document.createElement('div');
@@ -566,6 +737,25 @@
         input = document.createElement('input');
         input.type = 'file';
         input.accept = ACCEPT[name];
+        if (name === 'image') {
+          // Each picked picture opens the image editor; the edited PNG is what gets uploaded
+          const thumb = document.createElement('img');
+          thumb.className = 've-thumb';
+          thumb.alt = '';
+          thumb.hidden = true;
+          input.addEventListener('change', () => {
+            const file = input.files && input.files[0];
+            input.veEdited = null;
+            thumb.hidden = true;
+            if (!file) return;
+            editImage(file, { square: type !== 'papers' && type !== 'slides' }, (edited) => {
+              input.veEdited = edited;
+              thumb.src = URL.createObjectURL(edited);
+              thumb.hidden = false;
+            });
+          });
+          wrap.appendChild(thumb);
+        }
       } else if (kind === 'long') {
         input = document.createElement('textarea');
         input.rows = 3;
