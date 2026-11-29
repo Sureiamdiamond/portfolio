@@ -501,6 +501,124 @@
     refresh();
   });
 
+  // ---- "+ Add" under every list: a small form that creates the item right away, then the page reloads with it ----
+  const FIELDS = {
+    skills: [['name', 'name'], ['parent', 'parent'], ['image', 'logo']],
+    education: [['title', 'titleEn'], ['title_fa', 'titleFa'], ['org', 'orgEn'], ['org_fa', 'orgFa'], ['period', 'periodEn'], ['period_fa', 'periodFa'], ['city', 'cityEn'], ['city_fa', 'cityFa'], ['website', 'website'], ['image', 'logo']],
+    projects: [['title', 'titleEn'], ['title_fa', 'titleFa'], ['summary', 'summaryEn', 'long'], ['summary_fa', 'summaryFa', 'long'], ['tags', 'tags'], ['url', 'website'], ['github_url', 'github'], ['image', 'icon']],
+    papers: [['title', 'titleEn'], ['title_fa', 'titleFa'], ['pdf', 'pdf'], ['image', 'cover']],
+    slides: [['title', 'titleEn'], ['title_fa', 'titleFa'], ['event', 'event'], ['pptx', 'pptx'], ['pdf', 'pdf'], ['image', 'cover']],
+  };
+  FIELDS.experience = FIELDS.education;
+  const ADD = {
+    fa: {
+      add: '+ افزودن', skills: 'مهارت جدید', education: 'تحصیلات جدید', experience: 'سابقه‌ی کاری جدید', projects: 'پروژه‌ی جدید', papers: 'پژوهش جدید', slides: 'اسلاید جدید',
+      name: 'اسم مهارت', parent: 'داخل گروه', noParent: 'بدون گروه (کارت جدا)', logo: 'لوگو (اختیاری)', icon: 'آیکون (اختیاری)', cover: 'عکس جلد (اختیاری)',
+      titleEn: 'عنوان (انگلیسی)', titleFa: 'عنوان (فارسی)', orgEn: 'مؤسسه یا شرکت (انگلیسی)', orgFa: 'مؤسسه یا شرکت (فارسی)', periodEn: 'بازه‌ی زمانی (انگلیسی)', periodFa: 'بازه‌ی زمانی (فارسی)',
+      cityEn: 'شهر (انگلیسی)', cityFa: 'شهر (فارسی)', website: 'وب‌سایت', summaryEn: 'توضیح (انگلیسی)', summaryFa: 'توضیح (فارسی)', tags: 'تگ‌ها (با کاما جدا کنید)', github: 'لینک گیت‌هاب',
+      pdf: 'فایل PDF', pptx: 'فایل PPTX', event: 'رویداد یا درس', create: 'افزودن', cancel: 'انصراف', adding: 'در حال افزودن…', saveFirst: 'اول تغییرات فعلی را ذخیره کنید، بعد مورد جدید اضافه کنید.',
+    },
+    en: {
+      add: '+ Add', skills: 'New skill', education: 'New education', experience: 'New experience', projects: 'New project', papers: 'New research', slides: 'New slides',
+      name: 'Skill name', parent: 'Inside group', noParent: 'No group (own card)', logo: 'Logo (optional)', icon: 'Icon (optional)', cover: 'Cover image (optional)',
+      titleEn: 'Title (English)', titleFa: 'Title (Persian)', orgEn: 'Organisation (English)', orgFa: 'Organisation (Persian)', periodEn: 'Period (English)', periodFa: 'Period (Persian)',
+      cityEn: 'City (English)', cityFa: 'City (Persian)', website: 'Website', summaryEn: 'Summary (English)', summaryFa: 'Summary (Persian)', tags: 'Tags (comma separated)', github: 'GitHub link',
+      pdf: 'PDF file', pptx: 'PPTX file', event: 'Event or course', create: 'Add', cancel: 'Cancel', adding: 'Adding…', saveFirst: 'Save the current changes first, then add the new item.',
+    },
+  };
+  const at = (key) => ADD[fa() ? 'fa' : 'en'][key];
+  const ACCEPT = { image: '.png,.webp,.jpg,.jpeg,image/png,image/webp,image/jpeg', pdf: '.pdf,application/pdf', pptx: '.pptx' };
+  const addTiles = () => panes().forEach((pane) => pane.querySelectorAll('[data-ve-list]').forEach((list) => {
+    if (list.nextElementSibling && list.nextElementSibling.classList.contains('ve-add')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 've-add';
+    btn.dataset.veAdd = list.dataset.veList;
+    list.after(btn);
+  }));
+  const labelAdds = () => document.querySelectorAll('.ve-add').forEach((b) => { b.textContent = at('add') + ' · ' + at(b.dataset.veAdd); });
+  let modal = null;
+  const closeModal = () => { if (modal) { modal.remove(); modal = null; } };
+  const openAdd = (type) => {
+    if (dirty()) { message = at('saveFirst'); refresh(); return; }
+    closeModal();
+    modal = document.createElement('div');
+    modal.className = 've-modal';
+    modal.dir = fa() ? 'rtl' : 'ltr';
+    const form = document.createElement('form');
+    form.className = 've-form';
+    form.noValidate = true;
+    form.innerHTML = '<h3></h3><div class="ve-fields"></div><p class="ve-err" hidden></p><div class="ve-form-btns"><button type="submit" class="ve-btn ve-save"></button><button type="button" class="ve-btn ve-cancel"></button></div>';
+    form.querySelector('h3').textContent = at(type);
+    const box = form.querySelector('.ve-fields');
+    FIELDS[type].forEach(([name, label, kind]) => {
+      const wrap = document.createElement('label');
+      wrap.className = 've-field';
+      const span = document.createElement('span');
+      span.textContent = at(label);
+      wrap.appendChild(span);
+      let input;
+      if (name === 'parent') {
+        input = document.createElement('select');
+        input.add(new Option(at('noParent'), ''));
+        activePane().querySelectorAll('[data-ve-list="skills"] > .skill-parent').forEach((g) => input.add(new Option(g.dataset.veSkill, g.dataset.veSkill)));
+      } else if (ACCEPT[name]) {
+        input = document.createElement('input');
+        input.type = 'file';
+        input.accept = ACCEPT[name];
+      } else if (kind === 'long') {
+        input = document.createElement('textarea');
+        input.rows = 3;
+      } else {
+        input = document.createElement('input');
+        input.type = name === 'website' || name.endsWith('url') ? 'url' : 'text';
+        if (name.endsWith('_fa')) input.dir = 'rtl'; else if (name !== 'name') input.dir = 'ltr';
+      }
+      input.name = name;
+      wrap.appendChild(input);
+      box.appendChild(wrap);
+    });
+    const submit = form.querySelector('.ve-save');
+    submit.textContent = at('create');
+    form.querySelector('.ve-cancel').textContent = at('cancel');
+    form.querySelector('.ve-cancel').addEventListener('click', closeModal);
+    modal.addEventListener('click', (ev) => { if (ev.target === modal) closeModal(); });
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const body = new FormData(form);
+      body.append('csrf', csrfMeta.content);
+      body.append('action', 'add');
+      body.append('type', type === 'skills' ? 'skill' : type);
+      // A picture edited in the image editor replaces the chosen file
+      form.querySelectorAll('input[type="file"]').forEach((input) => { if (input.veEdited) body.set(input.name, input.veEdited, 'image.png'); });
+      submit.disabled = true;
+      submit.textContent = at('adding');
+      const err = form.querySelector('.ve-err');
+      fetch('admin/visual.php', { method: 'POST', body, credentials: 'same-origin' })
+        .then((res) => res.json().catch(() => ({ ok: false, error: 'HTTP ' + res.status })))
+        .then((data) => {
+          if (data.ok) { leaving = true; location.reload(); return; }
+          err.hidden = false;
+          err.textContent = data.error || tr('offline');
+          submit.disabled = false;
+          submit.textContent = at('create');
+        })
+        .catch(() => { err.hidden = false; err.textContent = tr('offline'); submit.disabled = false; submit.textContent = at('create'); });
+    });
+    modal.appendChild(form);
+    document.body.appendChild(modal);
+    const first = form.querySelector('input, select, textarea');
+    if (first) first.focus();
+  };
+  document.addEventListener('click', (ev) => {
+    const add = ev.target.closest('.ve-add');
+    if (add) { ev.preventDefault(); openAdd(add.dataset.veAdd); }
+  });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && modal) closeModal(); });
+  addTiles();
+  new MutationObserver(labelAdds).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  labelAdds();
+
   zoomInit = zoomMap(activePane());
   decorate();
   showZoom();

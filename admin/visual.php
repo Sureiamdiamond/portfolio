@@ -26,6 +26,101 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !hash_equals((string) ($_SESSION['c
 }
 session_write_close();
 
+/** Trimmed text field from the add form, at most $max characters. */
+function ve_field(string $name, int $max = 300): string {
+    return mb_substr(trim(str_replace(["\r\n", "\r"], "\n", (string) ($_POST[$name] ?? ''))), 0, $max);
+}
+
+/** Adds one new item from the editor's "+ Add" form. Each kind is inserted at the end of its list. */
+function ve_add(PDO $pdo, string $type): void {
+    $images = ['png', 'webp', 'jpg', 'jpeg'];
+    switch ($type) {
+        case 'skill':
+            $name = str_replace(['|', "\n"], ' ', ve_field('name', 60));
+            if ($name === '') {
+                throw new RuntimeException(t('ve.need_name'));
+            }
+            $key = strtolower($name);
+            $parent = str_replace(['|', "\n"], ' ', ve_field('parent', 60));
+            $line = $name . ' | ' . preg_replace('/[^a-z0-9]+/', '', $key) . ($parent !== '' ? ' | parent:' . $parent : '');
+            foreach (['skills', 'skills_fa'] as $k) {
+                $stmt = $pdo->prepare('SELECT v FROM profile WHERE k = ?');
+                $stmt->execute([$k]);
+                $text = rtrim((string) ($stmt->fetchColumn() ?: ''));
+                foreach (preg_split('/\R/u', $text) ?: [] as $existing) {
+                    if (strtolower(trim(explode('|', $existing)[0])) === $key) {
+                        throw new RuntimeException(t('ve.skill_exists'));
+                    }
+                }
+                $pdo->prepare('INSERT OR REPLACE INTO profile (k, v) VALUES (?, ?)')->execute([$k, ltrim($text . "\n" . $line)]);
+            }
+            if ($logo = save_file_upload('image', $images)) {
+                $logos = json_decode((string) ($pdo->query("SELECT v FROM profile WHERE k = 'skill_logos'")->fetchColumn() ?: '[]'), true);
+                $logos = is_array($logos) ? $logos : [];
+                $logos[$key] = $logo['path'];
+                $pdo->prepare("INSERT OR REPLACE INTO profile (k, v) VALUES ('skill_logos', ?)")->execute([json_encode($logos, JSON_UNESCAPED_UNICODE)]);
+            }
+            return;
+        case 'education':
+        case 'experience':
+            $title = ve_field('title', 200);
+            $titleFa = ve_field('title_fa', 200);
+            if ($title === '' && $titleFa === '') {
+                throw new RuntimeException(t('ve.need_title'));
+            }
+            $sort = (int) $pdo->query("SELECT COALESCE(MAX(sort), 0) FROM timeline WHERE kind = " . $pdo->quote($type))->fetchColumn() + 10;
+            $logo = save_file_upload('image', $images);
+            $pdo->prepare('INSERT INTO timeline (kind, title, title_fa, org, org_fa, period, period_fa, city, city_fa, website, logo, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                ->execute([$type, $title !== '' ? $title : $titleFa, $titleFa, ve_field('org', 200), ve_field('org_fa', 200), ve_field('period', 80), ve_field('period_fa', 80), ve_field('city', 80), ve_field('city_fa', 80), ve_field('website', 300), $logo['path'] ?? null, $sort]);
+            return;
+        case 'projects':
+            $title = ve_field('title', 120);
+            if ($title === '') {
+                throw new RuntimeException(t('ve.need_title'));
+            }
+            $sort = (int) $pdo->query('SELECT COALESCE(MAX(sort), 0) FROM projects')->fetchColumn() + 10;
+            $icon = save_file_upload('image', $images);
+            $pdo->prepare("INSERT INTO projects (title, title_fa, kind, summary, summary_fa, tags, url, github_url, icon, sort) VALUES (?, ?, 'work', ?, ?, ?, ?, ?, ?, ?)")
+                ->execute([$title, ve_field('title_fa', 120), ve_field('summary', 2000), ve_field('summary_fa', 2000), ve_field('tags', 300), ve_field('url', 300), ve_field('github_url', 300), $icon['path'] ?? null, $sort]);
+            return;
+        case 'papers':
+        case 'slides':
+            $title = ve_field('title', 200);
+            if ($title === '' && ve_field('title_fa', 200) === '') {
+                throw new RuntimeException(t('ve.need_title'));
+            }
+            $table = $type === 'papers' ? 'papers' : 'presentations';
+            $sort = (int) $pdo->query("SELECT COALESCE(MAX(sort), 0) FROM $table")->fetchColumn() + 10;
+            $cover = save_file_upload('image', $images);
+            $pdf = save_file_upload('pdf', ['pdf']);
+            if ($type === 'papers') {
+                $pdo->prepare('INSERT INTO papers (title, title_fa, pdf, cover, sort) VALUES (?, ?, ?, ?, ?)')
+                    ->execute([$title !== '' ? $title : ve_field('title_fa', 200), ve_field('title_fa', 200), $pdf['path'] ?? null, $cover['path'] ?? null, $sort]);
+            } else {
+                $pptx = save_file_upload('pptx', ['pptx']);
+                $pdo->prepare('INSERT INTO presentations (title, title_fa, event, pptx, pdf, cover, sort) VALUES (?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([$title !== '' ? $title : ve_field('title_fa', 200), ve_field('title_fa', 200), ve_field('event', 200), $pptx['path'] ?? null, $pdf['path'] ?? null, $cover['path'] ?? null, $sort]);
+            }
+            return;
+    }
+    throw new RuntimeException(t('ve.bad_data'));
+}
+
+if (($_POST['action'] ?? '') === 'add') {
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        ve_add($pdo, (string) ($_POST['type'] ?? ''));
+        $pdo->commit();
+    } catch (Throwable $err) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        ve_reply(400, ['ok' => false, 'error' => $err instanceof RuntimeException ? $err->getMessage() : t('ve.save_failed')]);
+    }
+    ve_reply(200, ['ok' => true]);
+}
+
 $data = json_decode((string) ($_POST['layout'] ?? ''), true);
 if (!is_array($data)) {
     ve_reply(400, ['ok' => false, 'error' => t('ve.bad_data')]);
