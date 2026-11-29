@@ -1721,6 +1721,60 @@ if ($loggedIn) {
 
   <?php endif; ?>
   </div>
+  <script>
+    // Two-column pages (form + preview): drag the bar between them (or focus it and use the arrow keys) to set the form's width.
+    // The width is kept in this browser for each page; a double click goes back to the default.
+    (() => {
+      const tab = new URLSearchParams(location.search).get('t') || 'profile';
+      document.querySelectorAll('.split').forEach((split, index) => {
+        if (split.children.length !== 2) return;
+        const key = 'admin-split:' + tab + ':' + index;
+        const bar = document.createElement('div');
+        bar.className = 'split-handle';
+        bar.tabIndex = 0;
+        bar.setAttribute('role', 'separator');
+        bar.setAttribute('aria-orientation', 'vertical');
+        bar.title = <?= json_encode(t('split.resize'), JSON_UNESCAPED_UNICODE) ?>;
+        bar.setAttribute('aria-label', bar.title);
+        split.children[0].after(bar);
+        const set = (px) => {
+          const rect = split.getBoundingClientRect();
+          const width = Math.round(Math.max(320, Math.min(rect.width - 320, px)));
+          split.style.setProperty('--split-a', width + 'px');
+          return width;
+        };
+        const saved = Number(localStorage.getItem(key));
+        if (saved) set(saved);
+        const rtl = () => getComputedStyle(split).direction === 'rtl';
+        const fromPointer = (ev) => { const r = split.getBoundingClientRect(); return rtl() ? r.right - ev.clientX : ev.clientX - r.left; };
+        bar.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault();
+          bar.setPointerCapture(ev.pointerId);
+          document.documentElement.classList.add('split-dragging');
+          let width = 0;
+          const move = (e) => { width = set(fromPointer(e)); };
+          const up = () => {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', up);
+            window.removeEventListener('pointercancel', up);
+            document.documentElement.classList.remove('split-dragging');
+            if (width) localStorage.setItem(key, String(width));
+          };
+          window.addEventListener('pointermove', move);
+          window.addEventListener('pointerup', up);
+          window.addEventListener('pointercancel', up);
+        });
+        bar.addEventListener('keydown', (ev) => {
+          const dir = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
+          if (!dir) return;
+          ev.preventDefault();
+          const now = split.children[0].getBoundingClientRect().width;
+          localStorage.setItem(key, String(set(now + dir * (rtl() ? -24 : 24))));
+        });
+        bar.addEventListener('dblclick', () => { split.style.removeProperty('--split-a'); localStorage.removeItem(key); });
+      });
+    })();
+  </script>
 <?php endif; ?>
 </main>
 </body>
