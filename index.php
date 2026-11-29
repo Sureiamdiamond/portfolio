@@ -35,6 +35,7 @@ if (isset($_GET['edit']) && isset($_COOKIE[session_name()])) {
         header('X-Robots-Tag: noindex, nofollow');
     }
 }
+define('VE_EDIT', $editMode);
 // Projects hidden in /admin are left out of the public page (cards and IDE view)
 $projects = $pdo->query("SELECT * FROM projects WHERE COALESCE(hidden, '') <> '1' ORDER BY sort, id DESC")->fetchAll();
 $projectShots = [];
@@ -97,9 +98,9 @@ function render_pane(string $lang, array $shared): array {
 <main id="main">
   <section id="top" class="hero">
     <div class="hero-text">
-      <span class="pill"><span class="dot" aria-hidden="true"></span><bdi><?= e($headline) ?></bdi></span>
-      <h1><?= e($firstWords) ?><?php if ($lastWord !== ''): ?> <span class="grad"><?= e($lastWord) ?></span><?php endif; ?></h1>
-      <?php if ($about !== ''): ?><p class="lead"><?= nl2br(str_replace('Tobank', '<a href="#projects" class="tobank-link" data-project-link="Tobank">Tobank</a>', e($about))) ?></p><?php endif; ?>
+      <span class="pill"><span class="dot" aria-hidden="true"></span><bdi<?= ve_text('profile', 0, 'headline', $lang) ?>><?= e($headline) ?></bdi></span>
+      <h1<?= ve_text('profile', 0, 'name', $lang) ?>><?= e($firstWords) ?><?php if ($lastWord !== ''): ?> <span class="grad"><?= e($lastWord) ?></span><?php endif; ?></h1>
+      <?php if ($about !== ''): ?><p class="lead"<?= ve_text('profile', 0, 'about', $lang, true) ?>><?= nl2br(str_replace('Tobank', '<a href="#projects" class="tobank-link" data-project-link="Tobank">Tobank</a>', e($about))) ?></p><?php endif; ?>
       <div class="actions">
         <div class="cv-hero">
           <button type="button" class="btn btn-primary cv-hero-btn" aria-expanded="false"><?= e(t('download_cv', $lang)) ?></button>
@@ -111,7 +112,7 @@ function render_pane(string $lang, array $shared): array {
         <?php if (!empty($profile['email'])): ?><a class="btn btn-outline" href="mailto:<?= e($profile['email']) ?>"><?= e(t('email_me', $lang)) ?></a><?php endif; ?>
       </div>
       <?php $heroLocation = loc($profile, 'location', $lang); if ($heroLocation !== ''): ?>
-        <p class="loc"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span><?= e($heroLocation) ?></span></p>
+        <p class="loc"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span<?= ve_text('profile', 0, 'location', $lang) ?>><?= e($heroLocation) ?></span></p>
       <?php endif; ?>
     </div>
     <div class="hero-art" aria-hidden="true">
@@ -155,12 +156,12 @@ function render_pane(string $lang, array $shared): array {
               <article class="tl-card">
                 <?= org_tile($item, $lang) ?>
                 <div class="tl-body">
-                  <p class="tl-org"><?= e(loc($item, 'org', $lang)) ?></p>
-                  <h4 class="tl-role"><?= e(loc($item, 'title', $lang)) ?></h4>
+                  <p class="tl-org"<?= ve_text('timeline', (int) $item['id'], 'org', $lang) ?>><?= e(loc($item, 'org', $lang)) ?></p>
+                  <h4 class="tl-role"<?= ve_text('timeline', (int) $item['id'], 'title', $lang) ?>><?= e(loc($item, 'title', $lang)) ?></h4>
                   <?php if (trim(loc($item, 'period', $lang)) !== '' || trim(loc($item, 'city', $lang)) !== '' || trim((string) $item['website']) !== ''): ?>
                   <p class="tl-meta">
-                    <span class="period"><?= e(loc($item, 'period', $lang)) ?></span>
-                    <?php if (trim(loc($item, 'city', $lang)) !== ''): ?><span class="tl-city"><?= e(loc($item, 'city', $lang)) ?></span><?php endif; ?>
+                    <span class="period"<?= ve_text('timeline', (int) $item['id'], 'period', $lang) ?>><?= e(loc($item, 'period', $lang)) ?></span>
+                    <?php if (trim(loc($item, 'city', $lang)) !== ''): ?><span class="tl-city"<?= ve_text('timeline', (int) $item['id'], 'city', $lang) ?>><?= e(loc($item, 'city', $lang)) ?></span><?php endif; ?>
                     <?= timeline_site($item, $lang) ?>
                   </p>
                   <?php endif; ?>
@@ -236,11 +237,11 @@ function render_pane(string $lang, array $shared): array {
               <figure class="pcard-shot"><img src="<?= e($shots[0]) ?>" alt="" loading="lazy"></figure>
             <?php endif; ?>
             <?= project_tile($p) ?>
-            <h3><?= e(loc($p, 'title', $lang)) ?></h3>
+            <h3<?= ve_text('projects', (int) $p['id'], 'title', $lang) ?>><?= e(loc($p, 'title', $lang)) ?></h3>
             <?php $owner = trim((string) (($lang === 'fa' ? ($p['owner_fa'] ?? '') : '') ?: ($p['owner'] ?? ''))); ?>
             <?php if ($owner !== ''): ?><p class="pcard-owner"><bdi><?= e($owner) ?></bdi> · <bdi>Contributor</bdi></p><?php endif; ?>
             <?php $summaryText = loc($p, 'summary', $lang); ?>
-            <p class="muted pcard-summary<?= substr_count($summaryText, "\n") === 1 && mb_strlen($summaryText) < 400 ? ' pcard-summary--lines' : '' ?>"><?= nl2br(e($summaryText)) ?></p>
+            <p class="muted pcard-summary<?= substr_count($summaryText, "\n") === 1 && mb_strlen($summaryText) < 400 ? ' pcard-summary--lines' : '' ?>"<?= ve_text('projects', (int) $p['id'], 'summary', $lang, true) ?>><?= nl2br(e($summaryText)) ?></p>
             <?php $tags = array_filter(array_map('trim', explode(',', (string) $p['tags']))); ?>
             <?php if ($tags): ?>
               <ul class="pcard-tags"><?php foreach ($tags as $tag): ?><li><?= e($tag) ?></li><?php endforeach; ?></ul>
@@ -320,7 +321,7 @@ guest@parsa:~$ <span class="bin-caret">▌</span></pre>
       <article class="media-card" data-ve-id="<?= (int) $paper['id'] ?>">
         <div class="media-thumb"><?php if (!empty($paper['cover'])): ?><img class="media-cover" src="<?= e($paper['cover']) ?>" alt="" width="640" height="400" loading="lazy" decoding="async"><?php endif; ?></div>
         <div class="media-body">
-          <h3><?= e(loc($paper, 'title', $lang)) ?><?php if (trim(($paper['venue'] ?? '') . ' ' . ($paper['year'] ?? '')) !== ''): ?> <span class="media-date"><?= e(trim(($paper['venue'] ?? '') . ' ' . ($paper['year'] ?? ''))) ?></span><?php endif; ?></h3>
+          <h3><span<?= ve_text('papers', (int) $paper['id'], 'title', $lang) ?>><?= e(loc($paper, 'title', $lang)) ?></span><?php if (trim(($paper['venue'] ?? '') . ' ' . ($paper['year'] ?? '')) !== ''): ?> <span class="media-date"><?= e(trim(($paper['venue'] ?? '') . ' ' . ($paper['year'] ?? ''))) ?></span><?php endif; ?></h3>
           <?php
             // The PDF and the uploaded files are one list, always shown in a "Files" disclosure, even with one item.
             $fileList = [];
@@ -357,7 +358,7 @@ guest@parsa:~$ <span class="bin-caret">▌</span></pre>
       <article class="media-card" data-ve-id="<?= (int) $s['id'] ?>">
         <div class="media-thumb"><?php if (!empty($s['cover'])): ?><img class="media-cover" src="<?= e($s['cover']) ?>" alt="" width="640" height="400" loading="lazy" decoding="async"><?php endif; ?></div>
         <div class="media-body">
-          <h3><?= e(loc($s, 'title', $lang)) ?></h3>
+          <h3<?= ve_text('presentations', (int) $s['id'], 'title', $lang) ?>><?= e(loc($s, 'title', $lang)) ?></h3>
           <?php if (trim(($s['event'] ?? '') . ' ' . ($s['year'] ?? '')) !== ''): ?><p class="muted"><?= e(trim(($s['event'] ?? '') . ' ' . ($s['year'] ?? ''))) ?></p><?php endif; ?>
           <div class="links">
             <?php if ($s['pptx']): ?><a href="<?= e($s['pptx']) ?>" download><?= e(t('download_pptx', $lang)) ?></a><?php endif; ?>
@@ -413,7 +414,7 @@ guest@parsa:~$ <span class="bin-caret">▌</span></pre>
 <a class="to-top" href="#top" aria-label="<?= e(t('back_to_top', $lang)) ?>" title="<?= e(t('back_to_top', $lang)) ?>"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 14l6-6 6 6"/></svg></a>
 
 <footer class="muted">
-  <span class="p-mark" aria-hidden="true"></span><?= trim((string) ($profile['footer_text'] ?? '')) !== '' ? e($profile['footer_text']) : '© ' . date('Y') . ' ' . e($name) ?>
+  <span class="p-mark" aria-hidden="true"></span><span<?= ve_text('profile', 0, 'footer_text', $lang) ?>><?= trim((string) ($profile['footer_text'] ?? '')) !== '' ? e($profile['footer_text']) : '© ' . date('Y') . ' ' . e($name) ?></span>
 </footer>
 <?php
     $html = ob_get_clean();

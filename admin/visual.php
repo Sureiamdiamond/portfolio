@@ -240,6 +240,29 @@ try {
     if ($logosChanged) {
         $pdo->prepare("INSERT OR REPLACE INTO profile (k, v) VALUES ('skill_logos', ?)")->execute([json_encode($logos, JSON_UNESCAPED_UNICODE)]);
     }
+    // Texts typed straight on the page: [{t: table, id, f: field, v: text}], each field checked against its table
+    $editable = [
+        'profile' => ['name', 'name_fa', 'headline', 'headline_fa', 'about', 'about_fa', 'location', 'location_fa', 'footer_text'],
+        'projects' => ['title', 'title_fa', 'summary', 'summary_fa'],
+        'timeline' => ['title', 'title_fa', 'org', 'org_fa', 'period', 'period_fa', 'city', 'city_fa', 'details', 'details_fa'],
+        'papers' => ['title', 'title_fa'],
+        'presentations' => ['title', 'title_fa'],
+    ];
+    foreach (is_array($data['texts'] ?? null) ? $data['texts'] : [] as $entry) {
+        $table = (string) ($entry['t'] ?? '');
+        $field = (string) ($entry['f'] ?? '');
+        if (!is_array($entry) || !in_array($field, $editable[$table] ?? [], true)) {
+            continue;
+        }
+        $value = trim(str_replace(["\r\n", "\r", "\u{00A0}"], ["\n", "\n", ' '], (string) ($entry['v'] ?? '')));
+        $value = mb_substr(preg_replace("/\n{3,}/", "\n\n", $value), 0, in_array($field, ['about', 'about_fa', 'summary', 'summary_fa', 'details', 'details_fa'], true) ? 5000 : 300);
+        if ($table === 'profile') {
+            $pdo->prepare('INSERT OR REPLACE INTO profile (k, v) VALUES (?, ?)')->execute([$field, $value]);
+        } elseif (($id = (int) ($entry['id'] ?? 0)) > 0 && ($value !== '' || str_ends_with($field, '_fa') || !in_array($field, ['title'], true))) {
+            // An English title is never emptied: it is the item's name everywhere else
+            $pdo->prepare("UPDATE $table SET $field = ? WHERE id = ?")->execute([$value, $id]);
+        }
+    }
     $pdo->commit();
     foreach ($removeAfter as $old) {
         if (!upload_in_use($pdo, $old)) {

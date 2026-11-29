@@ -19,6 +19,15 @@ function timeline_dot_opacity(int $fromOldest): string {
     return (string) (TIMELINE_DOT_OPACITY[$fromOldest] ?? 1.0);
 }
 
+/** In the visual editor, marks a text as editable in place: data-ve-text="table:id:field", with this language's field. Empty on the public page. */
+function ve_text(string $table, int $id, string $field, string $lang, bool $multi = false): string {
+    if (!defined('VE_EDIT') || !VE_EDIT) {
+        return '';
+    }
+    $f = $lang === 'fa' && $field !== 'footer_text' ? $field . '_fa' : $field;
+    return ' data-ve-text="' . $table . ':' . $id . ':' . $f . '"' . ($multi ? ' data-ve-multi' : '');
+}
+
 /** One education entry: logo, then every detail. The fade class is kept for the entry's position, oldest faintest. */
 function education_item_html(array $item, int $index, string $lang): string {
     $period = loc($item, 'period', $lang);
@@ -26,11 +35,12 @@ function education_item_html(array $item, int $index, string $lang): string {
     $details = loc($item, 'details', $lang);
     $bullets = timeline_bullets($item, $lang);
     $org = loc($item, 'org', $lang);
-    $text = '<p class="edu-title">' . e(loc($item, 'title', $lang)) . '</p>'
-        . ($org !== '' ? '<p class="edu-org">' . e($org) . '</p>' : '')
-        . (trim($period) !== '' ? '<p class="edu-when">' . e($period) . '</p>' : '')
-        . (trim($city) !== '' ? '<p class="edu-city">' . e($city) . '</p>' : '')
-        . (trim($details) !== '' ? '<p class="edu-details">' . nl2br(e($details)) . '</p>' : '')
+    $id = (int) ($item['id'] ?? 0);
+    $text = '<p class="edu-title"' . ve_text('timeline', $id, 'title', $lang) . '>' . e(loc($item, 'title', $lang)) . '</p>'
+        . ($org !== '' ? '<p class="edu-org"' . ve_text('timeline', $id, 'org', $lang) . '>' . e($org) . '</p>' : '')
+        . (trim($period) !== '' ? '<p class="edu-when"' . ve_text('timeline', $id, 'period', $lang) . '>' . e($period) . '</p>' : '')
+        . (trim($city) !== '' ? '<p class="edu-city"' . ve_text('timeline', $id, 'city', $lang) . '>' . e($city) . '</p>' : '')
+        . (trim($details) !== '' ? '<p class="edu-details"' . ve_text('timeline', $id, 'details', $lang, true) . '>' . nl2br(e($details)) . '</p>' : '')
         . ($bullets ? '<ul class="edu-bullets">' . implode('', array_map(fn($b) => '<li>' . e($b) . '</li>', $bullets)) . '</ul>' : '')
         . timeline_site($item, $lang);
     return '<li class="edu-item" data-ve-id="' . (int) ($item['id'] ?? 0) . '" style="--dot-o: ' . timeline_dot_opacity($index) . ';' . icon_zoom_style('tl:' . (int) ($item['id'] ?? 0)) . '">'
