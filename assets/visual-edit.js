@@ -1,0 +1,451 @@
+// Visual editor (index.php?edit=1, signed-in admin only): drag skills, education, experience and projects into place on the real page, then Save.
+// Mouse: drag any card. Touch: drag by the ⠿ handle, so the page still scrolls normally. Keyboard: focus a handle, then the arrow keys.
+(function () {
+  'use strict';
+  const csrfMeta = document.querySelector('meta[name="ve-csrf"]');
+  if (!csrfMeta) return;
+  const html = document.documentElement;
+  html.classList.add('ve-on');
+
+  const ITEM = '[data-ve-skill], [data-ve-id]';
+  const LIST = '[data-ve-list], [data-ve-group]';
+  const panes = () => Array.from(document.querySelectorAll('.pane[data-pane="en"], .pane[data-pane="fa"]'));
+  const activePane = () => panes().find((p) => !p.hidden) || panes()[0];
+  const fa = () => (activePane() || {}).dataset?.pane === 'fa';
+
+  const TEXT = {
+    fa: {
+      title: 'ویرایش ویژوال',
+      hint: 'کارت‌ها را با موس بکشید؛ روی گوشی از دستگیره‌ی ⠿ بگیرید. برای بردن یک مهارت داخل گروه، آن را وسط کارت گروه رها کنید.',
+      save: 'ذخیره', saving: 'در حال ذخیره…', undo: 'برگرداندن', exit: 'خروج',
+      saved: 'ذخیره شد. سایت حالا همین شکل است.', unsaved: 'تغییرات ذخیره نشده دارید', none: 'تغییری نیست',
+      failed: 'ذخیره نشد: ', offline: 'اتصال برقرار نشد. دوباره امتحان کنید.',
+      handle: 'جابه‌جا کردن (موس یا کلیدهای جهت)', logo: 'عوض کردن لوگو', leave: 'تغییرات ذخیره نشده از بین می‌رود.',
+    },
+    en: {
+      title: 'Visual edit',
+      hint: 'Drag cards with the mouse; on a phone, hold the ⠿ handle. To put a skill inside a group, drop it on the middle of the group card.',
+      save: 'Save', saving: 'Saving…', undo: 'Undo changes', exit: 'Exit',
+      saved: 'Saved. The site now looks like this.', unsaved: 'You have unsaved changes', none: 'No changes',
+      failed: 'Not saved: ', offline: 'Could not connect. Try again.',
+      handle: 'Move (mouse or arrow keys)', logo: 'Change logo', leave: 'Unsaved changes will be lost.',
+    },
+  };
+  const tr = (key) => TEXT[fa() ? 'fa' : 'en'][key];
+
+  // ---- Layout: what the page shows now, read from one pane ----
+  const skillLayout = (pane) => {
+    const grid = pane.querySelector('[data-ve-list="skills"]');
+    if (!grid) return null;
+    const out = [];
+    grid.querySelectorAll(':scope > [data-ve-skill]').forEach((top) => {
+      out.push({ name: top.dataset.veSkill, parent: '' });
+      top.querySelectorAll(':scope > .skill-panel > [data-ve-skill]').forEach((child) => out.push({ name: child.dataset.veSkill, parent: top.dataset.veSkill }));
+    });
+    return out;
+  };
+  const idOrder = (pane, list) => {
+    const box = pane.querySelector('[data-ve-list="' + list + '"]');
+    return box ? Array.from(box.querySelectorAll(':scope > [data-ve-id]'), (el) => Number(el.dataset.veId)) : null;
+  };
+  const layoutOf = (pane) => {
+    const out = {};
+    const skills = skillLayout(pane);
+    if (skills) out.skills = skills;
+    ['education', 'experience', 'projects'].forEach((list) => { const ids = idOrder(pane, list); if (ids) out[list] = ids; });
+    return out;
+  };
+
+  // ---- Skill cards change shape between the grid (card) and a group's panel (row) ----
+  const asChild = (li) => {
+    if (li.classList.contains('skill-child')) return;
+    li.className = 'skill-child';
+    li.querySelector('.skill-icon')?.classList.add('skill-icon-sm');
+    li.querySelector('.skill-name')?.removeAttribute('class');
+  };
+  const asTop = (li) => {
+    if (!li.classList.contains('skill-child')) return;
+    li.className = 'skill';
+    li.removeAttribute('style');
+    li.querySelector('.skill-icon')?.classList.remove('skill-icon-sm');
+    const label = Array.from(li.children).find((el) => el.tagName === 'SPAN' && !el.classList.contains('skill-icon'));
+    if (label) label.className = 'skill-name';
+  };
+  const fitTo = (li, list) => {
+    if (!li.dataset.veSkill) return;
+    if (list.dataset.veGroup !== undefined) asChild(li); else asTop(li);
+  };
+  const renumber = (pane) => pane.querySelectorAll('.skill-panel[data-ve-group]').forEach((panel) => {
+    panel.querySelectorAll(':scope > .skill-child').forEach((c, i) => c.style.setProperty('--i', String(i)));
+  });
+
+  // The other language pane is rearranged to match, so switching language keeps the edits
+  const mirror = (from) => {
+    const layout = layoutOf(from);
+    panes().forEach((pane) => {
+      if (pane === from) return;
+      ['education', 'experience', 'projects'].forEach((list) => {
+        const box = pane.querySelector('[data-ve-list="' + list + '"]');
+        (layout[list] || []).forEach((id) => { const el = box && box.querySelector(':scope > [data-ve-id="' + id + '"]'); if (el) box.appendChild(el); });
+      });
+      const grid = pane.querySelector('[data-ve-list="skills"]');
+      if (!grid || !layout.skills) return;
+      const byName = new Map();
+      grid.querySelectorAll('[data-ve-skill]').forEach((el) => byName.set(el.dataset.veSkill.toLowerCase(), el));
+      layout.skills.forEach((entry) => {
+        const el = byName.get(entry.name.toLowerCase());
+        if (!el) return;
+        const parent = entry.parent ? byName.get(entry.parent.toLowerCase()) : null;
+        const panel = parent ? parent.querySelector(':scope > .skill-panel') : null;
+        const target = panel || grid;
+        fitTo(el, target);
+        target.appendChild(el);
+      });
+      renumber(pane);
+    });
+  };
+
+  // ---- Handles and logo buttons ----
+  const GRIP = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><g fill="currentColor"><circle cx="5.5" cy="3.5" r="1.4"/><circle cx="10.5" cy="3.5" r="1.4"/><circle cx="5.5" cy="8" r="1.4"/><circle cx="10.5" cy="8" r="1.4"/><circle cx="5.5" cy="12.5" r="1.4"/><circle cx="10.5" cy="12.5" r="1.4"/></g></svg>';
+  const PIC = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/></svg>';
+  const pendingLogos = new Map(); // lowercase skill name -> { name, file, url }
+  const decorate = () => {
+    panes().forEach((pane) => pane.querySelectorAll(ITEM).forEach((item) => {
+      if (!item.closest(LIST) || item.querySelector(':scope > .ve-handle')) return;
+      const handle = document.createElement('button');
+      handle.type = 'button';
+      handle.className = 've-handle';
+      handle.innerHTML = GRIP;
+      item.prepend(handle);
+      if (item.dataset.veSkill) {
+        const pic = document.createElement('button');
+        pic.type = 'button';
+        pic.className = 've-logo';
+        pic.innerHTML = PIC;
+        item.prepend(pic);
+      }
+    }));
+    relabel();
+  };
+  const showLogo = (name, url) => {
+    panes().forEach((pane) => pane.querySelectorAll('[data-ve-skill]').forEach((item) => {
+      if (item.dataset.veSkill.toLowerCase() !== name) return;
+      const icon = item.querySelector('.skill-head .skill-icon, :scope > .skill-icon');
+      if (!icon) return;
+      icon.classList.remove('skill-initials');
+      icon.classList.add('skill-logo-wrap');
+      icon.innerHTML = '';
+      const img = document.createElement('img');
+      img.className = 'skill-logo';
+      img.alt = '';
+      img.width = 30;
+      img.height = 30;
+      img.src = url;
+      icon.appendChild(img);
+    }));
+  };
+  const picker = document.createElement('input');
+  picker.type = 'file';
+  picker.accept = '.png,.webp,.jpg,.jpeg,image/png,image/webp,image/jpeg';
+  picker.hidden = true;
+  let pickFor = null;
+  picker.addEventListener('change', () => {
+    const file = picker.files && picker.files[0];
+    if (file && pickFor) {
+      const key = pickFor.toLowerCase();
+      const old = pendingLogos.get(key);
+      if (old) URL.revokeObjectURL(old.url);
+      const url = URL.createObjectURL(file);
+      pendingLogos.set(key, { name: pickFor, file, url });
+      showLogo(key, url);
+      refresh();
+    }
+    picker.value = '';
+    pickFor = null;
+  });
+  document.body.appendChild(picker);
+
+  // ---- Save bar ----
+  const bar = document.createElement('div');
+  bar.className = 've-bar';
+  bar.setAttribute('role', 'region');
+  bar.innerHTML = '<div class="ve-bar-text"><strong class="ve-title"></strong><span class="ve-status" aria-live="polite"></span><span class="ve-hint"></span></div>'
+    + '<div class="ve-bar-btns"><button type="button" class="ve-btn ve-save"></button><button type="button" class="ve-btn ve-undo"></button><button type="button" class="ve-btn ve-exit"></button></div>';
+  document.body.appendChild(bar);
+  const statusEl = bar.querySelector('.ve-status');
+  const saveBtn = bar.querySelector('.ve-save');
+  let saving = false;
+  let message = '';
+  let baseline = JSON.stringify(layoutOf(activePane()));
+  const dirty = () => JSON.stringify(layoutOf(activePane())) !== baseline || pendingLogos.size > 0;
+  function relabel() {
+    bar.dir = fa() ? 'rtl' : 'ltr';
+    bar.querySelector('.ve-title').textContent = tr('title');
+    bar.querySelector('.ve-hint').textContent = tr('hint');
+    saveBtn.textContent = saving ? tr('saving') : tr('save');
+    bar.querySelector('.ve-undo').textContent = tr('undo');
+    bar.querySelector('.ve-exit').textContent = tr('exit');
+    document.querySelectorAll('.ve-handle').forEach((h) => { h.setAttribute('aria-label', tr('handle')); h.title = tr('handle'); });
+    document.querySelectorAll('.ve-logo').forEach((h) => { h.setAttribute('aria-label', tr('logo')); h.title = tr('logo'); });
+  }
+  function refresh() {
+    const d = dirty();
+    saveBtn.disabled = saving || !d;
+    bar.classList.toggle('is-dirty', d);
+    statusEl.textContent = message || (d ? tr('unsaved') : tr('none'));
+  }
+  new MutationObserver(() => { relabel(); refresh(); }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+
+  saveBtn.addEventListener('click', () => {
+    if (saving || !dirty()) return;
+    saving = true;
+    message = '';
+    relabel();
+    refresh();
+    const body = new FormData();
+    body.append('csrf', csrfMeta.content);
+    body.append('layout', JSON.stringify(layoutOf(activePane())));
+    let n = 0;
+    pendingLogos.forEach((entry) => { body.append('logo_' + n, entry.file, entry.file.name); body.append('logo_name_' + n, entry.name); n += 1; });
+    fetch('admin/visual.php', { method: 'POST', body, credentials: 'same-origin' })
+      .then((res) => res.json().catch(() => ({ ok: false, error: 'HTTP ' + res.status })))
+      .then((data) => {
+        saving = false;
+        if (!data.ok) { message = tr('failed') + (data.error || ''); relabel(); refresh(); return; }
+        baseline = JSON.stringify(layoutOf(activePane()));
+        pendingLogos.clear();
+        message = tr('saved');
+        relabel();
+        refresh();
+        // Reload so every detail (timeline dots, logos from the server) is exactly what visitors get
+        setTimeout(() => { leaving = true; location.reload(); }, 900);
+      })
+      .catch(() => { saving = false; message = tr('offline'); relabel(); refresh(); });
+  });
+  let leaving = false;
+  bar.querySelector('.ve-undo').addEventListener('click', () => { leaving = true; location.reload(); });
+  bar.querySelector('.ve-exit').addEventListener('click', () => {
+    if (dirty() && !window.confirm(tr('leave'))) return;
+    leaving = true;
+    location.href = location.pathname;
+  });
+  window.addEventListener('beforeunload', (ev) => { if (!leaving && dirty()) { ev.preventDefault(); ev.returnValue = ''; } });
+
+  // ---- Dragging ----
+  const accepts = (list, item) => {
+    if (!list || item.contains(list)) return false;
+    if (item.dataset.veSkill) {
+      if (list.dataset.veList === 'skills') return true;
+      // Only a single skill goes inside a group; a group never goes inside another one
+      return list.dataset.veGroup !== undefined && !item.classList.contains('skill-parent');
+    }
+    return !!list.dataset.veList && list === item.parentElement;
+  };
+  let drag = null;
+  let swallowClick = false;
+  let scrollRaf = 0;
+
+  const startDrag = (ev) => {
+    const { item } = drag;
+    const r = item.getBoundingClientRect();
+    const ghost = item.cloneNode(true);
+    ghost.classList.add('ve-ghost');
+    ghost.removeAttribute('id');
+    ghost.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+    ghost.style.width = r.width + 'px';
+    ghost.style.height = r.height + 'px';
+    const holder = document.createElement('div');
+    holder.className = 've-ghost-holder';
+    holder.dir = item.closest('.pane').dir;
+    holder.appendChild(ghost);
+    document.body.appendChild(holder);
+    drag.ghost = ghost;
+    drag.holder = holder;
+    drag.dx = ev.clientX - r.left;
+    drag.dy = ev.clientY - r.top;
+    drag.started = true;
+    drag.before = JSON.stringify(layoutOf(activePane()));
+    item.classList.add('ve-placeholder');
+    html.classList.add('ve-dragging');
+    placeGhost(ev.clientX, ev.clientY);
+    autoScroll();
+  };
+  const placeGhost = (x, y) => {
+    drag.ghost.style.left = (x - drag.dx) + 'px';
+    drag.ghost.style.top = (y - drag.dy) + 'px';
+  };
+  const autoScroll = () => {
+    cancelAnimationFrame(scrollRaf);
+    const step = () => {
+      if (!drag || !drag.started) return;
+      const edge = 70;
+      const y = drag.y;
+      let dy = 0;
+      if (y < edge) dy = -Math.ceil((edge - y) / 4);
+      else if (y > window.innerHeight - edge) dy = Math.ceil((y - (window.innerHeight - edge)) / 4);
+      if (dy) { window.scrollBy(0, dy); hitTest(drag.x, drag.y); }
+      scrollRaf = requestAnimationFrame(step);
+    };
+    scrollRaf = requestAnimationFrame(step);
+  };
+  const openGroup = (parent) => {
+    if (parent && !parent.classList.contains('is-open')) parent.querySelector(':scope > .skill-head')?.click();
+  };
+  const hitTest = (x, y) => {
+    const { item } = drag;
+    const el = document.elementFromPoint(x, y);
+    if (!el || el.closest('.ve-bar')) return;
+    let list = el.closest(LIST);
+    let over = el.closest(ITEM);
+    if (over && over.parentElement !== list) over = null;
+    // A group card can't go into a panel: aim at the group that owns the panel instead
+    if (list && !accepts(list, item) && list.dataset.veGroup !== undefined && item.dataset.veSkill) {
+      over = list.closest('[data-ve-skill]');
+      list = over ? over.parentElement : null;
+    }
+    // A single skill over the middle of a group card goes into that group on drop; staying there a moment also opens the group.
+    // Over the card's edges it just moves past the group, like any other card.
+    const leaf = item.dataset.veSkill && !item.classList.contains('skill-parent');
+    const group = leaf ? el.closest('.skill-parent') : null;
+    let into = null;
+    if (group && group !== item && !el.closest('.skill-panel') && group.parentElement && group.parentElement.dataset.veList === 'skills') {
+      const r = (group.querySelector(':scope > .skill-head') || group).getBoundingClientRect();
+      const rel = (x - r.left) / Math.max(1, r.width);
+      if (rel > 0.22 && rel < 0.78 && y >= r.top && y <= r.bottom) into = group;
+    }
+    if (into !== drag.into) {
+      if (drag.into) drag.into.classList.remove('ve-drop-into');
+      clearTimeout(drag.hoverTimer);
+      drag.into = into;
+      if (into) {
+        into.classList.add('ve-drop-into');
+        if (!into.classList.contains('is-open')) drag.hoverTimer = setTimeout(() => openGroup(into), 650);
+      }
+    }
+    if (into) return;
+    if (!list || !accepts(list, item)) return;
+    if (over === item || (over && item.contains(over))) { drag.last = null; return; }
+    if (over) {
+      if (over === drag.last) return;
+      let before = true;
+      if (item.parentElement === list) {
+        const kids = Array.from(list.children);
+        before = kids.indexOf(item) > kids.indexOf(over);
+        // Move only once the pointer is past the target's middle, coming from the item's side, so two cards of different sizes don't keep trading places.
+        // Over a group card, a single skill has to reach the group's far edge: the middle means "put it inside".
+        const r = (over.querySelector(':scope > .skill-head') || over).getBoundingClientRect();
+        const ir = item.getBoundingClientRect();
+        const sameRow = Math.abs((r.top + r.height / 2) - (ir.top + ir.height / 2)) < Math.min(r.height, ir.height) / 2;
+        let rel = sameRow ? (x - r.left) / Math.max(1, r.width) : (y - r.top) / Math.max(1, r.height);
+        if (sameRow && list.closest('[dir="rtl"]')) rel = 1 - rel;
+        const edge = leaf && over.classList.contains('skill-parent') ? 0.22 : 0.5;
+        if (before ? rel > 1 - edge : rel < edge) return;
+      } else {
+        const r = over.getBoundingClientRect();
+        before = y < r.top + r.height / 2;
+      }
+      fitTo(item, list);
+      if (before) over.before(item); else over.after(item);
+      drag.last = over;
+    } else if (item.parentElement !== list && list.dataset.veGroup !== undefined) {
+      fitTo(item, list);
+      list.appendChild(item);
+      drag.last = null;
+    }
+  };
+  const endDrag = () => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    cancelAnimationFrame(scrollRaf);
+    clearTimeout(d.hoverTimer);
+    if (!d.started) return;
+    if (d.into) {
+      d.into.classList.remove('ve-drop-into');
+      const panel = d.into.querySelector(':scope > .skill-panel');
+      if (panel) { fitTo(d.item, panel); panel.appendChild(d.item); }
+    }
+    d.holder.remove();
+    d.item.classList.remove('ve-placeholder');
+    html.classList.remove('ve-dragging');
+    swallowClick = true;
+    setTimeout(() => { swallowClick = false; }, 0);
+    const pane = d.item.closest('.pane');
+    renumber(pane);
+    if (JSON.stringify(layoutOf(pane)) !== d.before) { message = ''; mirror(pane); }
+    refresh();
+  };
+
+  document.addEventListener('pointerdown', (ev) => {
+    if (drag || saving) return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    if (ev.target.closest('.ve-logo, .ve-bar, input, select, textarea')) return;
+    const handle = ev.target.closest('.ve-handle');
+    // Touch and pen drag only from the handle, so a finger on a card still scrolls the page
+    if (!handle && ev.pointerType !== 'mouse') return;
+    const item = (handle || ev.target).closest(ITEM);
+    const pane = item && item.closest('.pane');
+    if (!item || !pane || pane.hidden || !item.closest(LIST)) return;
+    drag = { item, into: null, id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, started: false, last: null };
+    if (handle) { ev.preventDefault(); startDrag(ev); }
+  });
+  document.addEventListener('pointermove', (ev) => {
+    if (!drag || ev.pointerId !== drag.id) return;
+    drag.x = ev.clientX;
+    drag.y = ev.clientY;
+    if (!drag.started) {
+      if (Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) < 6) return;
+      startDrag(ev);
+    }
+    ev.preventDefault();
+    placeGhost(ev.clientX, ev.clientY);
+    hitTest(ev.clientX, ev.clientY);
+  }, { passive: false });
+  document.addEventListener('pointerup', (ev) => { if (drag && ev.pointerId === drag.id) endDrag(); });
+  document.addEventListener('pointercancel', (ev) => { if (drag && ev.pointerId === drag.id) endDrag(); });
+  // While dragging on a touch screen the page must not scroll under the finger
+  document.addEventListener('touchmove', (ev) => { if (drag && drag.started) ev.preventDefault(); }, { passive: false });
+  document.addEventListener('dragstart', (ev) => { if (ev.target.closest && ev.target.closest(ITEM)) ev.preventDefault(); });
+
+  document.addEventListener('click', (ev) => {
+    if (swallowClick) { ev.preventDefault(); ev.stopPropagation(); swallowClick = false; return; }
+    const pic = ev.target.closest('.ve-logo');
+    if (pic) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      pickFor = pic.closest('[data-ve-skill]').dataset.veSkill;
+      picker.click();
+      return;
+    }
+    const handle = ev.target.closest('.ve-handle');
+    if (handle) { ev.preventDefault(); ev.stopPropagation(); return; }
+    // Links inside the cards don't navigate away from the editor
+    const link = ev.target.closest('a[href]');
+    if (link && link.closest(ITEM)) ev.preventDefault();
+  }, true);
+
+  // Keyboard: arrow keys on a focused handle move its card one place
+  document.addEventListener('keydown', (ev) => {
+    const handle = ev.target.closest && ev.target.closest('.ve-handle');
+    if (!handle) return;
+    const keys = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 };
+    let step = keys[ev.key];
+    if (!step) return;
+    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') step *= handle.closest('[dir="rtl"]') ? -1 : 1;
+    ev.preventDefault();
+    const item = handle.closest(ITEM);
+    const sibling = step < 0 ? item.previousElementSibling : item.nextElementSibling;
+    if (!sibling || !sibling.matches(ITEM)) return;
+    if (step < 0) sibling.before(item); else sibling.after(item);
+    handle.focus();
+    const pane = item.closest('.pane');
+    renumber(pane);
+    message = '';
+    mirror(pane);
+    refresh();
+  });
+
+  decorate();
+  baseline = JSON.stringify(layoutOf(activePane()));
+  refresh();
+})();

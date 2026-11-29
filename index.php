@@ -21,6 +21,20 @@ if ($previewToken !== '' && ($draftSettings = theme_draft_for($previewToken)) !=
     $themeSettings = $draftSettings;
     $isPreview = true;
 }
+// Visual edit mode (?edit=1): only for a signed-in admin. The admin session is read, never changed, and the page then loads the drag-and-drop editor.
+$editMode = false;
+$editCsrf = '';
+if (isset($_GET['edit']) && isset($_COOKIE[session_name()])) {
+    session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off', 'httponly' => true, 'samesite' => 'Strict']);
+    ini_set('session.use_strict_mode', '1');
+    session_start(['read_and_close' => true]);
+    if (!empty($_SESSION['auth']) && time() - (int) ($_SESSION['seen'] ?? 0) <= 7200 && !empty($_SESSION['csrf'])) {
+        $editMode = true;
+        $editCsrf = (string) $_SESSION['csrf'];
+        header('Cache-Control: no-store');
+        header('X-Robots-Tag: noindex, nofollow');
+    }
+}
 // Projects hidden in /admin are left out of the public page (cards and IDE view)
 $projects = $pdo->query("SELECT * FROM projects WHERE COALESCE(hidden, '') <> '1' ORDER BY sort, id DESC")->fetchAll();
 $projectShots = [];
@@ -129,15 +143,15 @@ function render_pane(string $lang, array $shared): array {
       <?php foreach ([['education', $education], ['experience', $experience]] as [$label, $items]): ?>
         <h3 class="sub"><?= e(t($label, $lang)) ?></h3>
         <?php if ($label === 'education'): ?>
-          <ul class="edu-row">
+          <ul class="edu-row" data-ve-list="education">
             <?php foreach ($items as $index => $item): echo education_item_html($item, $index, $lang); endforeach; ?>
           </ul>
         <?php else: ?>
-        <ol class="tl tl-career">
+        <ol class="tl tl-career" data-ve-list="experience">
           <?php foreach ($items as $index => $item):
             $current = str_contains(strtolower((string) $item['period']), 'now');
           ?>
-            <li class="tl-item reveal<?= $current ? ' is-current' : '' ?>" style="--dot-o: <?= timeline_dot_opacity(count($items) - 1 - $index) ?>">
+            <li class="tl-item reveal<?= $current ? ' is-current' : '' ?>" data-ve-id="<?= (int) $item['id'] ?>" style="--dot-o: <?= timeline_dot_opacity(count($items) - 1 - $index) ?>">
               <article class="tl-card">
                 <?= org_tile($item, $lang) ?>
                 <div class="tl-body">
@@ -171,7 +185,7 @@ function render_pane(string $lang, array $shared): array {
         <h3 class="sub"><?= e(t('skills_languages', $lang)) ?></h3>
         <?php if ($skills): ?>
           <p class="skills-label"><?= e(t('skills', $lang)) ?></p>
-          <ul class="skill-grid">
+          <ul class="skill-grid" data-ve-list="skills">
             <?php foreach ($skillGroups as $group): ?><?= skill_card_html($group) ?><?php endforeach; ?>
           </ul>
         <?php endif; ?>
@@ -210,14 +224,14 @@ function render_pane(string $lang, array $shared): array {
     </div>
 
     <div class="pv-normal view-normal" id="view-normal">
-      <div class="grid">
+      <div class="grid" data-ve-list="projects">
         <?php foreach ($projects as $p): $shots = $projectShots[$p['id']] ?? []; ?>
           <?php
             // The card's links: one direct link, or a small list when the project has several (see project_options).
             $options = project_options($p, $lang);
             $primary = $options[0][1] ?? '';
           ?>
-          <article class="card pcard" data-kind="<?= e($p['kind']) ?>" data-project="<?= e($p['title']) ?>">
+          <article class="card pcard" data-ve-id="<?= (int) $p['id'] ?>" data-kind="<?= e($p['kind']) ?>" data-project="<?= e($p['title']) ?>">
             <?php if ($shots): ?>
               <figure class="pcard-shot"><img src="<?= e($shots[0]) ?>" alt="" loading="lazy"></figure>
             <?php endif; ?>
@@ -476,7 +490,7 @@ $personData = array_filter($personData, fn($v) => $v !== null && $v !== []);
 ?>
 <title><?= e($titles[$lang]) ?></title>
 <meta name="description" content="<?= e($description) ?>">
-<meta name="robots" content="<?= $isPreview ? 'noindex, nofollow' : 'index, follow' ?>">
+<meta name="robots" content="<?= $isPreview || $editMode ? 'noindex, nofollow' : 'index, follow' ?>">
 <link rel="canonical" href="<?= e($pageUrl) ?>">
 <link rel="alternate" hreflang="en" href="<?= e($siteUrl . '/') ?>">
 <link rel="alternate" hreflang="fa" href="<?= e($siteUrl . '/?lang=fa') ?>">
@@ -513,6 +527,10 @@ $personData = array_filter($personData, fn($v) => $v !== null && $v !== []);
 </script>
 <link rel="stylesheet" href="assets/style.css?v=<?= $assetVersion ?>">
 <style id="theme"><?= theme_css($themeSettings) ?></style>
+<?php if ($editMode): ?>
+<meta name="ve-csrf" content="<?= e($editCsrf) ?>">
+<link rel="stylesheet" href="assets/visual-edit.css?v=<?= substr(md5((string) file_get_contents(__DIR__ . '/assets/visual-edit.css') . (string) file_get_contents(__DIR__ . '/assets/visual-edit.js')), 0, 8) ?>">
+<?php endif; ?>
 </head>
 <body>
 <?php foreach (['en', 'fa'] as $paneLang): $pane = $panes[$paneLang]; ?>
@@ -524,5 +542,6 @@ $personData = array_filter($personData, fn($v) => $v !== null && $v !== []);
 <!-- build <?= $assetVersion ?> -->
 
 <script src="assets/app.js?v=<?= $assetVersion ?>" defer></script>
+<?php if ($editMode): ?><script src="assets/visual-edit.js?v=<?= substr(md5((string) file_get_contents(__DIR__ . '/assets/visual-edit.js')), 0, 8) ?>" defer></script><?php endif; ?>
 </body>
 </html>
