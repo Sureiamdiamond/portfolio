@@ -62,3 +62,28 @@ html.ve-dragging { -webkit-user-select: none; user-select: none; }
 html[data-theme="dark"] .ve-save { color: #0B1222; }
 @media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .ve-save { color: #0B1222; } }
 .ve-on .ve-drop-into { outline: 2.5px solid var(--accent) !important; outline-offset: 3px; background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+/* Icon zoom: − 100% + under the card's corner */
+.ve-zoom { position: absolute; z-index: 6; bottom: -12px; inset-inline-end: 10px; display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border)); background: var(--surface); box-shadow: 0 2px 8px rgba(0, 0, 0, .12); font: 600 11px/1 var(--sans); color: var(--fg); direction: ltr; touch-action: manipulation; }
+.ve-zoom button { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); font: 700 15px/1 var(--sans); cursor: pointer; }
+.ve-zoom button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ve-zv { min-width: 34px; text-align: center; }
+.skill-child .ve-zoom { bottom: auto; top: 50%; transform: translateY(-50%); inset-inline-end: 58px; box-shadow: none; }
+.skill-child .ve-zv { display: none; }
+.ve-on .skill-child { padding-inline-end: 112px; }
+.ve-on .skill-grid { row-gap: 18px; }
+@media (max-width: 760px) {
+  .ve-zoom button { width: 28px; height: 28px; }
+  .skill-child .ve-zoom { inset-inline-end: 70px; }
+  .ve-on .skill-child { padding-inline-end: 136px; }
+}
+/* The zoom and logo controls show on the card under the mouse, or on the card tapped last (phone) */
+.ve-on .ve-zoom, .ve-on .ve-logo { display: none; }
+.ve-on .ve-sel > .ve-zoom, .ve-on .ve-sel > .ve-logo { display: inline-flex; }
+.ve-on .ve-sel > .ve-logo { display: grid; }
+@media (hover: hover) {
+  .ve-on [data-ve-skill]:hover > .ve-zoom, .ve-on [data-ve-id]:hover > .ve-zoom { display: inline-flex; }
+  .ve-on [data-ve-skill]:hover > .ve-logo { display: grid; }
+}
+html.ve-dragging .ve-zoom, html.ve-dragging .ve-logo { display: none !important; }
+.ve-on .ve-sel { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 3px; z-index: 7; }
+@media (max-width: 760px) { .ve-zoom button { width: 30px; height: 30px; } .ve-zoom { bottom: -16px; } }
