@@ -162,6 +162,12 @@ const SECTION_SWITCHES = [
     'show_slides' => 'Slides',
 ];
 
+/** Values typed on the Info page, with the kind of each field. */
+const HOST_INFO_FIELDS = [
+    'provider' => 'text', 'plan' => 'text', 'ram' => 'text', 'cores' => 'text', 'storage' => 'text', 'bandwidth' => 'text',
+    'host_expires' => 'date', 'domain' => 'text', 'registrar' => 'text', 'domain_expires' => 'date', 'ssl_expires' => 'date', 'notes' => 'notes',
+];
+
 /** Days left until the HTTPS certificate of this site expires, read from the server itself. Null when it cannot be read. */
 function ssl_days_left(string $host, int $port = 443): ?array {
     $ctx = stream_context_create(['ssl' => ['capture_peer_cert' => true, 'verify_peer' => false, 'verify_peer_name' => false, 'peer_name' => $host]]);
@@ -586,6 +592,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
 
+            // Info page: plan values and renewal dates that PHP cannot read from the server
+            if ($action === 'host_info') {
+                $info = [];
+                foreach (HOST_INFO_FIELDS as $field => $kind) {
+                    $v = trim((string) ($_POST[$field] ?? ''));
+                    if ($kind === 'date' && $v !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) {
+                        $v = '';
+                    }
+                    $info[$field] = mb_substr($v, 0, $kind === 'notes' ? 2000 : 120);
+                }
+                $pdo->prepare("INSERT OR REPLACE INTO profile (k, v) VALUES ('host_info', ?)")->execute([json_encode($info, JSON_UNESCAPED_UNICODE)]);
+                header('Location: index.php?t=info&saved=1');
+                exit;
+            }
+
             // Hide or show one project on the public site; the project and its files are kept
             if ($action === 'toggle_hidden') {
                 $id = (int) ($_POST['id'] ?? 0);
@@ -695,6 +716,128 @@ function human_size(int $bytes): string {
     while ($n >= 1024 && $i < 3) { $n /= 1024; $i++; }
     return ($i ? number_format($n, 1) : (string) $bytes) . ' ' . $units[$i];
 }
+
+/** What the server itself tells PHP: memory, processor, disk, PHP limits. Missing values are left out (shared hosts often hide them). */
+function server_stats(PDO $pdo): array {
+    $s = [];
+    $mem = @file_get_contents('/proc/meminfo');
+    if ($mem && preg_match('/MemTotal:\s+(\d+)/', $mem, $m)) {
+        $s['mem_total'] = (int) $m[1] * 1024;
+        if (preg_match('/MemAvailable:\s+(\d+)/', $mem, $m)) {
+            $s['mem_avail'] = (int) $m[1] * 1024;
+        }
+    }
+    // Container or CloudLinux limit for this account, when the host exposes one
+    foreach (['/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes'] as $f) {
+        $v = trim((string) @file_get_contents($f));
+        if (ctype_digit($v) && (int) $v < 1 << 50) {
+            $s['mem_limit'] = (int) $v;
+            break;
+        }
+    }
+    $cpu = @file_get_contents('/proc/cpuinfo');
+    if ($cpu) {
+        $s['cores'] = preg_match_all('/^processor\s*:/m', $cpu) ?: null;
+        if (preg_match('/^model name\s*:\s*(.+)$/m', $cpu, $m)) {
+            $s['cpu_model'] = preg_replace('/\s+/', ' ', trim($m[1]));
+        }
+    }
+    $quota = trim((string) @file_get_contents('/sys/fs/cgroup/cpu.max'));
+    if (preg_match('/^(\d+)\s+(\d+)$/', $quota, $m) && (int) $m[2] > 0) {
+        $s['cpu_limit'] = round((int) $m[1] / (int) $m[2], 2);
+    }
+    if (function_exists('sys_getloadavg') && ($load = @sys_getloadavg())) {
+        $s['load'] = array_map(fn($x) => round((float) $x, 2), $load);
+    }
+    $up = (float) @file_get_contents('/proc/uptime');
+    if ($up > 0) {
+        $s['uptime_days'] = (int) floor($up / 86400);
+    }
+    $root = dirname(__DIR__);
+    if (function_exists('disk_total_space') && ($t = @disk_total_space($root))) {
+        $s['disk_total'] = (int) $t;
+        $s['disk_free'] = function_exists('disk_free_space') ? (int) @disk_free_space($root) : null;
+    }
+    $s['php'] = PHP_VERSION;
+    $s['php_limits'] = ['memory_limit' => ini_get('memory_limit'), 'upload_max_filesize' => ini_get('upload_max_filesize'), 'post_max_size' => ini_get('post_max_size'), 'max_execution_time' => ini_get('max_execution_time') . ' s'];
+    $s['software'] = (string) ($_SERVER['SERVER_SOFTWARE'] ?? '');
+    $s['os'] = function_exists('php_uname') ? @php_uname('s') . ' ' . @php_uname('r') : PHP_OS;
+    $s['sqlite'] = (string) $pdo->query('SELECT sqlite_version()')->fetchColumn();
+    $s['ip'] = (string) ($_SERVER['SERVER_ADDR'] ?? '');
+    return $s;
+}
+
+/** Size of the site folder and its main parts: [total, [folder => bytes], files]. Stops counting after 200k files. */
+function site_usage(): array {
+    $root = dirname(__DIR__);
+    $parts = [];
+    $total = 0;
+    $files = 0;
+    try {
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::LEAVES_ONLY, RecursiveIteratorIterator::CATCH_GET_CHILD);
+        foreach ($it as $file) {
+            if (++$files > 200000) {
+                break;
+            }
+            if (!$file->isFile()) {
+                continue;
+            }
+            $rel = ltrim(str_replace('\\', '/', substr($file->getPathname(), strlen($root))), '/');
+            $top = str_contains($rel, '/') ? strstr($rel, '/', true) : '(root)';
+            if ($top[0] === '.') {
+                continue; // .git and similar are not part of the deployed site
+            }
+            $size = $file->getSize();
+            $parts[$top] = ($parts[$top] ?? 0) + $size;
+            $total += $size;
+        }
+    } catch (Throwable $e) {
+    }
+    arsort($parts);
+    return [$total, $parts, $files];
+}
+
+
+/** A translated line with its values kept left to right (sizes, numbers), escaped for HTML. */
+function t_ltr(string $key, array $vars): string {
+    $marks = [];
+    foreach ($vars as $k => $v) {
+        $marks[$k] = "\u{E000}$k\u{E001}";
+    }
+    $out = e(t($key, $marks));
+    foreach ($vars as $k => $v) {
+        $out = str_replace(e($marks[$k]), '<bdi dir="ltr">' . e((string) $v) . '</bdi>', $out);
+    }
+    return $out;
+}
+
+/** Whole days from today until a YYYY-MM-DD date (negative once it has passed). */
+function days_until(string $date): ?int {
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        return null;
+    }
+    $to = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+    return $to ? (int) (new DateTimeImmutable('today'))->diff($to)->format('%r%a') : null;
+}
+
+/** The same date in the Persian calendar for the Persian panel, when PHP has intl. */
+function jalali(string $date): string {
+    if (admin_lang() !== 'fa' || !class_exists('IntlDateFormatter') || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        return '';
+    }
+    $fmt = new IntlDateFormatter('fa_IR@calendar=persian', IntlDateFormatter::LONG, IntlDateFormatter::NONE, 'UTC', IntlDateFormatter::TRADITIONAL);
+    return (string) $fmt->format(new DateTime($date . ' 00:00:00', new DateTimeZone('UTC')));
+}
+
+/** Bytes from a typed size such as "10 GB" or "512MB" (no unit means GB). */
+function parse_size(string $text): ?int {
+    if (!preg_match('/([\d.]+)\s*(t|g|m|k)?/i', strtr($text, '۰۱۲۳۴۵۶۷۸۹', '0123456789'), $m)) {
+        return null;
+    }
+    $mult = ['t' => 1 << 40, 'g' => 1 << 30, 'm' => 1 << 20, 'k' => 1 << 10][strtolower($m[2] ?? 'g') ?: 'g'];
+    return (int) ((float) $m[1] * $mult);
+}
+
 $edit = null;
 if (isset(TYPES[$tab], $_GET['id'])) {
     $stmt = $pdo->prepare("SELECT * FROM $tab WHERE id = ?");
@@ -743,6 +886,7 @@ if ($loggedIn) {
       'papers' => 'M6 3h9l4 4v14H6zM14 3v5h5',
       'presentations' => 'M3 4h18v12H3zM8 20h8M12 16v4',
       'files' => 'M3 6h6l2 2h10v12H3z',
+      'info' => 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 11v6M12 7.5v.5',
       'library' => 'M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z',
       'pfiles' => 'M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12',
       'theme' => 'M12 3a9 9 0 1 0 0 18c1 0 2-1 1-2-1-2 0-3 2-3h3a3 3 0 0 0 3-3 9 9 0 0 0-9-10z',
@@ -752,7 +896,7 @@ if ($loggedIn) {
   foreach (TYPES as $key => $spec) {
       $navItems[] = [$key, t('type.' . $key)];
   }
-  array_push($navItems, ['library', t('nav.library')], ['files', t('nav.files')], ['pfiles', t('nav.pfiles')], ['theme', t('nav.theme')], ['password', t('nav.password')]);
+  array_push($navItems, ['info', t('nav.info')], ['library', t('nav.library')], ['files', t('nav.files')], ['pfiles', t('nav.pfiles')], ['theme', t('nav.theme')], ['password', t('nav.password')]);
   ?>
   <aside class="side">
     <a class="brand" href="index.php"><span class="brand-mark" aria-hidden="true">پ</span><span><?= e(t('nav.panel')) ?></span></a>
@@ -1158,6 +1302,123 @@ if ($loggedIn) {
         });
       })();
     </script>
+  <?php elseif ($tab === 'info'): ?>
+    <?php
+    $hi = json_decode((string) ($pdo->query("SELECT v FROM profile WHERE k = 'host_info'")->fetchColumn() ?: '{}'), true) ?: [];
+    $hv = fn(string $k) => (string) ($hi[$k] ?? '');
+    $host = preg_replace('/:\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? ''));
+    $domain = $hv('domain') !== '' ? $hv('domain') : preg_replace('/^www\./', '', $host);
+    $ssl = $host !== '' && !in_array($host, ['localhost', '127.0.0.1'], true) ? ssl_days_left($host) : null;
+    $st = server_stats($pdo);
+    [$siteBytes, $siteParts, $siteFiles] = site_usage();
+    $dbFile = DATA_DIR . '/site.db';
+    $dbBytes = is_file($dbFile) ? (int) filesize($dbFile) : 0;
+    $quota = $hv('storage') !== '' ? parse_size($hv('storage')) : null;
+    // Renewal cards: SSL read from the server (or typed), domain and hosting typed by hand
+    $renewals = [
+        ['ssl', $ssl ? $ssl['expires'] : $hv('ssl_expires'), $ssl ? t('info.auto') : t('info.manual')],
+        ['domain', $hv('domain_expires'), $domain],
+        ['host', $hv('host_expires'), trim($hv('provider') . ' ' . $hv('plan'))],
+    ];
+    $pct = fn(float $used, float $all) => $all > 0 ? max(0, min(100, (int) round($used * 100 / $all))) : 0;
+    ?>
+    <h2><?= e(t('info.heading')) ?></h2>
+    <p class="muted"><?= e(t('info.hint')) ?></p>
+
+    <div class="info-grid info-renew">
+      <?php foreach ($renewals as [$key, $date, $sub]): $d = days_until((string) $date); $cls = $d === null ? 'unk' : ($d < 0 ? 'bad' : ($d <= 30 ? 'warn' : 'ok')); ?>
+        <div class="card stat <?= $cls ?>">
+          <span class="stat-label"><?= e(t('info.renew_' . $key)) ?></span>
+          <?php if ($d === null): ?>
+            <span class="stat-big">—</span>
+            <span class="muted"><?= e(t('info.no_date')) ?></span>
+          <?php else: ?>
+            <span class="stat-big"><?= e($d < 0 ? t('info.expired') : t('info.days', ['n' => (string) $d])) ?></span>
+            <span class="muted"><span dir="ltr"><?= e((string) $date) ?></span><?php if ($j = jalali((string) $date)): ?> · <?= e($j) ?><?php endif; ?></span>
+          <?php endif; ?>
+          <?php if ($sub !== ''): ?><span class="muted stat-sub"><bdi><?= e($sub) ?></bdi></span><?php endif; ?>
+        </div>
+      <?php endforeach; ?>
+    </div>
+
+    <h3><?= e(t('info.resources')) ?></h3>
+    <div class="info-grid">
+      <div class="card stat">
+        <span class="stat-label"><?= e(t('info.storage')) ?></span>
+        <span class="stat-big" dir="ltr"><?= human_size($siteBytes) ?><?php if ($quota): ?> <small>/ <?= human_size($quota) ?></small><?php endif; ?></span>
+        <?php if ($quota): ?><span class="bar"><i style="width: <?= $pct($siteBytes, $quota) ?>%"></i></span><span class="muted"><?= e(t('info.used_pct', ['p' => (string) $pct($siteBytes, $quota)])) ?></span><?php endif; ?>
+        <span class="muted"><?= t_ltr('info.site_files', ['n' => number_format($siteFiles)]) ?></span>
+      </div>
+      <div class="card stat">
+        <span class="stat-label"><?= e(t('info.ram')) ?></span>
+        <?php if ($hv('ram') !== ''): ?><span class="stat-big" dir="auto"><?= e($hv('ram')) ?></span><span class="muted"><?= e(t('info.plan_value')) ?></span><?php endif; ?>
+        <?php if (!empty($st['mem_limit'])): ?><span class="muted" dir="auto"><?= e(t('info.account_limit')) ?>: <span dir="ltr"><?= human_size($st['mem_limit']) ?></span></span><?php endif; ?>
+        <?php if (!empty($st['mem_total'])): ?>
+          <?php if ($hv('ram') === ''): ?><span class="stat-big" dir="ltr"><?= human_size($st['mem_total']) ?></span><?php endif; ?>
+          <span class="muted"><?= t_ltr('info.server_mem', ['total' => human_size($st['mem_total']), 'free' => human_size((int) ($st['mem_avail'] ?? 0))]) ?></span>
+        <?php elseif ($hv('ram') === ''): ?><span class="stat-big">—</span><span class="muted"><?= e(t('info.hidden')) ?></span><?php endif; ?>
+      </div>
+      <div class="card stat">
+        <span class="stat-label"><?= e(t('info.cpu')) ?></span>
+        <?php if ($hv('cores') !== ''): ?><span class="stat-big" dir="auto"><?= e($hv('cores')) ?></span><span class="muted"><?= e(t('info.plan_value')) ?></span><?php endif; ?>
+        <?php if (!empty($st['cpu_limit'])): ?><span class="muted"><?= e(t('info.account_limit')) ?>: <?= e((string) $st['cpu_limit']) ?></span><?php endif; ?>
+        <?php if (!empty($st['cores'])): ?>
+          <?php if ($hv('cores') === ''): ?><span class="stat-big"><?= (int) $st['cores'] ?></span><?php endif; ?>
+          <span class="muted"><?= e(t('info.server_cores', ['n' => (string) $st['cores']])) ?></span>
+        <?php elseif ($hv('cores') === ''): ?><span class="stat-big">—</span><span class="muted"><?= e(t('info.hidden')) ?></span><?php endif; ?>
+        <?php if (!empty($st['cpu_model'])): ?><span class="muted" dir="ltr"><?= e($st['cpu_model']) ?></span><?php endif; ?>
+        <?php if (!empty($st['load'])): ?><span class="muted"><?= e(t('info.load')) ?>: <span dir="ltr" class="nowrap"><?= e(implode(' · ', $st['load'])) ?></span></span><?php endif; ?>
+      </div>
+      <div class="card stat">
+        <span class="stat-label"><?= e(t('info.disk')) ?></span>
+        <?php if (!empty($st['disk_total'])): $usedDisk = $st['disk_total'] - (int) ($st['disk_free'] ?? 0); ?>
+          <span class="stat-big" dir="ltr"><?= human_size((int) ($st['disk_free'] ?? 0)) ?></span>
+          <span class="bar"><i style="width: <?= $pct($usedDisk, $st['disk_total']) ?>%"></i></span>
+          <span class="muted"><?= t_ltr('info.disk_free', ['total' => human_size($st['disk_total'])]) ?></span>
+        <?php else: ?><span class="stat-big">—</span><span class="muted"><?= e(t('info.hidden')) ?></span><?php endif; ?>
+      </div>
+    </div>
+
+    <div class="split info-split">
+      <div class="card">
+        <h3><?= e(t('info.breakdown')) ?></h3>
+        <?php foreach (array_slice($siteParts, 0, 10, true) as $part => $bytes): ?>
+          <div class="info-row"><span dir="ltr"><?= e($part) ?></span><span class="bar"><i style="width: <?= $pct($bytes, max(1, $siteBytes)) ?>%"></i></span><b dir="ltr"><?= human_size($bytes) ?></b></div>
+        <?php endforeach; ?>
+        <div class="info-row"><span><?= e(t('info.database')) ?></span><span></span><b dir="ltr"><?= human_size($dbBytes) ?></b></div>
+        <h3><?= e(t('info.server')) ?></h3>
+        <dl class="info-dl">
+          <dt><?= e(t('info.domain')) ?></dt><dd dir="ltr"><?= e($domain) ?></dd>
+          <?php if ($st['ip'] !== ''): ?><dt>IP</dt><dd dir="ltr"><?= e($st['ip']) ?></dd><?php endif; ?>
+          <dt>PHP</dt><dd dir="ltr"><?= e($st['php']) ?></dd>
+          <dt>SQLite</dt><dd dir="ltr"><?= e($st['sqlite']) ?></dd>
+          <?php if ($st['software'] !== ''): ?><dt><?= e(t('info.webserver')) ?></dt><dd dir="ltr"><?= e($st['software']) ?></dd><?php endif; ?>
+          <dt><?= e(t('info.os')) ?></dt><dd dir="ltr"><?= e($st['os']) ?></dd>
+          <?php if (isset($st['uptime_days'])): ?><dt><?= e(t('info.uptime')) ?></dt><dd><?= e(t('info.days', ['n' => (string) $st['uptime_days']])) ?></dd><?php endif; ?>
+          <?php foreach ($st['php_limits'] as $k => $v): ?><dt dir="ltr"><?= e($k) ?></dt><dd dir="ltr"><?= e((string) $v) ?></dd><?php endforeach; ?>
+        </dl>
+      </div>
+
+      <form method="post" class="card" autocomplete="off">
+        <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+        <input type="hidden" name="action" value="host_info">
+        <h3><?= e(t('info.manual_heading')) ?></h3>
+        <p class="muted"><?= e(t('info.manual_hint')) ?></p>
+        <div class="info-form">
+          <?php foreach (HOST_INFO_FIELDS as $field => $kind): ?>
+            <label class="<?= $kind === 'notes' ? 'wide' : '' ?>"><span><?= e(t('info.f_' . $field)) ?></span>
+              <?php if ($kind === 'notes'): ?>
+                <textarea name="<?= $field ?>" rows="3"><?= e($hv($field)) ?></textarea>
+              <?php else: ?>
+                <input name="<?= $field ?>" type="<?= $kind === 'date' ? 'date' : 'text' ?>" value="<?= e($hv($field)) ?>" placeholder="<?= e(t('info.p_' . $field)) ?>"<?= $kind === 'date' || in_array($field, ['domain', 'ram', 'storage', 'bandwidth'], true) ? ' dir="ltr"' : '' ?>>
+              <?php endif; ?>
+            </label>
+          <?php endforeach; ?>
+        </div>
+        <p><button type="submit" class="primary"><?= e(t('common.save')) ?></button></p>
+      </form>
+    </div>
+
   <?php elseif ($tab === 'library'): ?>
     <?php $library = site_library(); $usage = library_usage($pdo); $total = 0; $count = 0;
       foreach ($library as $list) { foreach ($list as $f) { $total += $f[1]; $count++; } } ?>
