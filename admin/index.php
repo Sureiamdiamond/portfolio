@@ -737,6 +737,7 @@ if ($loggedIn) {
     <?php endforeach; ?>
     <a href="index.php?t=theme" class="<?= $tab === 'theme' ? 'on' : '' ?>"><?= e(t('nav.theme')) ?></a>
     <a href="index.php?t=password" class="<?= $tab === 'password' ? 'on' : '' ?>"><?= e(t('nav.password')) ?></a>
+    <a href="../index.php?edit=1" target="_blank"><?= e(t('nav.visual')) ?></a>
     <a href="../index.php" target="_blank"><?= e(t('nav.view_site')) ?></a>
     <form method="post" style="margin:0;padding:0;background:none;box-shadow:none;margin-inline-start:auto">
       <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
