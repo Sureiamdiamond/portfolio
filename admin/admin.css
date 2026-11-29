@@ -169,3 +169,33 @@ pre, code { font-family: ui-monospace, Menlo, monospace; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: start; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 th { font-size: .8rem; color: var(--muted); font-weight: 700; }
+
+/* Library: every file of the site with a thumbnail, its use, open and download */
+.lib-search { margin: 4px 0 16px; }
+.lib-group { padding: 0; overflow: hidden; }
+.lib-group > summary { display: flex; align-items: center; gap: 10px; padding: 14px 18px; cursor: pointer; list-style: none; }
+.lib-group > summary::-webkit-details-marker { display: none; }
+.lib-group > summary::after { content: "▾"; margin-inline-start: auto; color: var(--muted); }
+.lib-group:not([open]) > summary::after { content: "▸"; }
+.lib-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.lib-item { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 18px; border-bottom: 1px solid var(--border); }
+.lib-item:last-child { border-bottom: 0; }
+.lib-item[hidden] { display: none; }
+.lib-thumb { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--border); overflow: hidden;
+  background: conic-gradient(#e2e8f0 25%, #f8fafc 0 50%, #e2e8f0 0 75%, #f8fafc 0) 0 0 / 12px 12px; }
+.lib-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.lib-ext { font: 700 .72rem/1 Inter, sans-serif; color: var(--accent); background: var(--accent-soft); padding: 6px; border-radius: 6px; }
+.lib-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lib-name { font-weight: 600; overflow-wrap: anywhere; text-align: start; }
+.lib-use { font-size: .8rem; color: var(--accent); overflow-wrap: anywhere; }
+.lib-unused { color: var(--muted); font-style: italic; }
+.lib-acts { display: flex; gap: 6px; }
+.lib-acts .button { min-height: 38px; padding: 6px 12px; font-size: .88rem; }
+.lib-row-shot { display: inline-flex; align-items: center; gap: 10px; }
+.lib-row-shot img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+@media (max-width: 640px) {
+  .lib-item { grid-template-columns: 48px minmax(0, 1fr); padding: 10px 12px; }
+  .lib-thumb { width: 48px; height: 48px; }
+  .lib-acts { grid-column: 1 / -1; }
+  .lib-acts .button { flex: 1; }
+}
