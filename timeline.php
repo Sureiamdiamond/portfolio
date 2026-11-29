@@ -33,7 +33,7 @@ function education_item_html(array $item, int $index, string $lang): string {
         . (trim($details) !== '' ? '<p class="edu-details">' . nl2br(e($details)) . '</p>' : '')
         . ($bullets ? '<ul class="edu-bullets">' . implode('', array_map(fn($b) => '<li>' . e($b) . '</li>', $bullets)) . '</ul>' : '')
         . timeline_site($item, $lang);
-    return '<li class="edu-item" data-ve-id="' . (int) ($item['id'] ?? 0) . '" style="--dot-o: ' . timeline_dot_opacity($index) . '">'
+    return '<li class="edu-item" data-ve-id="' . (int) ($item['id'] ?? 0) . '" style="--dot-o: ' . timeline_dot_opacity($index) . ';' . icon_zoom_style('tl:' . (int) ($item['id'] ?? 0)) . '">'
         . '<div class="edu-logo">' . org_tile($item, $lang) . '</div>'
         . '<div class="edu-text">' . $text . '</div></li>';
 }
@@ -61,6 +61,17 @@ function timeline_site(array $item, string $lang): string {
  * "parent:" puts a skill inside its parent's expandable panel.
  */
 /** $logos maps a lowercase skill name to an uploaded logo path, which replaces the built-in icon on the page. */
+/** Icon zoom set in the visual editor: profile icon_zoom maps a key (skill:name, tl:id, project:id) to a factor. Returns the inline CSS for it. */
+function icon_zoom_style(string $key): string {
+    static $map = null;
+    if ($map === null) {
+        $raw = db()->query("SELECT v FROM profile WHERE k = 'icon_zoom'")->fetchColumn();
+        $map = is_string($raw) ? (json_decode($raw, true) ?: []) : [];
+    }
+    $z = isset($map[$key]) ? max(0.5, min(2.0, (float) $map[$key])) : 1.0;
+    return '--icon-z:' . rtrim(rtrim(number_format($z, 2, '.', ''), '0'), '.');
+}
+
 function skill_items(string $text, array $logos = [], array $logoOpts = []): array {
     $items = [];
     foreach (preg_split('/\R/u', $text) ?: [] as $line) {
@@ -129,15 +140,15 @@ function skill_card_html(array $group): string {
     $icon = skill_icon_html($item, '');
     $head = $icon . '<span class="skill-name">' . e($item['name']) . '</span>';
     if (!$group['children']) {
-        return '<li class="skill" data-ve-skill="' . e($item['name']) . '">' . $head . '</li>';
+        return '<li class="skill" data-ve-skill="' . e($item['name']) . '" style="' . icon_zoom_style('skill:' . strtolower($item['name'])) . '">' . $head . '</li>';
     }
     $panelId = 'skill-panel-' . substr(md5($item['name']), 0, 8);
     $list = '';
     foreach ($group['children'] as $index => $child) {
         $childIcon = skill_icon_html($child, ' skill-icon-sm');
-        $list .= '<li class="skill-child" data-ve-skill="' . e($child['name']) . '" style="--i:' . $index . '">' . $childIcon . '<span>' . e($child['name']) . '</span></li>';
+        $list .= '<li class="skill-child" data-ve-skill="' . e($child['name']) . '" style="--i:' . $index . ';' . icon_zoom_style('skill:' . strtolower($child['name'])) . '">' . $childIcon . '<span>' . e($child['name']) . '</span></li>';
     }
-    return '<li class="skill skill-parent" data-ve-skill="' . e($item['name']) . '"><button type="button" class="skill-head" aria-expanded="false" aria-controls="' . $panelId . '">' . $head . '</button>'
+    return '<li class="skill skill-parent" data-ve-skill="' . e($item['name']) . '" style="' . icon_zoom_style('skill:' . strtolower($item['name'])) . '"><button type="button" class="skill-head" aria-expanded="false" aria-controls="' . $panelId . '">' . $head . '</button>'
         . '<ul class="skill-panel" id="' . $panelId . '" data-ve-group="' . e($item['name']) . '">' . $list . '</ul></li>';
 }
 
