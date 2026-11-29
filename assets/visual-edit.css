@@ -157,6 +157,17 @@ html.ve-dragging .ve-hide, html.ve-dragging .ve-del { display: none !important; 
 .ve-on [data-ve-hidden] { outline: 2px dashed color-mix(in srgb, var(--fg, #888) 35%, transparent); outline-offset: 2px; }
 .ve-on [data-ve-hidden] > :not(.ve-hide):not(.ve-del):not(.ve-handle):not(.ve-zoom):not(.ve-logo):not(.ve-full):not(.skill-panel) { opacity: .38; filter: grayscale(1); }
 .ve-on [data-ve-deleted] { display: none !important; }
-.ve-btn.ve-icon { min-width: 44px; padding: 0 10px; font-size: 1.2rem; }
+.ve-btn.ve-icon { min-width: 58px; padding: 4px 8px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.ve-btn.ve-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ve-btn.ve-icon .ve-lbl { font-size: .68rem; font-weight: 600; line-height: 1; white-space: nowrap; }
+.ve-btn.ve-icon:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
 .ve-btn.ve-icon:disabled { opacity: .35; cursor: default; }
-@media (max-width: 760px) { .ve-bar-btns { grid-template-columns: 44px 44px 2fr 1.4fr 1fr; } .ve-btn.ve-icon { min-width: 0; padding: 0; } }
+@media (max-width: 760px) { .ve-bar-btns { grid-template-columns: 56px 56px 2fr 1.4fr 1fr; } .ve-btn.ve-icon { min-width: 0; padding: 4px 2px; } }
+
+/* Alignment and size bar above the text being edited */
+.ve-tb { position: absolute; z-index: 9000; transform: translateX(-50%); display: flex; gap: 3px; padding: 4px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.ve-tb[hidden] { display: none; }
+.ve-tb button { min-width: 36px; height: 36px; padding: 0 8px; display: grid; place-items: center; border: 0; border-radius: 9px; background: transparent; color: var(--fg); font: 700 .9rem/1 system-ui, sans-serif; cursor: pointer; }
+.ve-tb button:hover { background: var(--accent-soft); color: var(--accent); }
+.ve-tb svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+@media (max-width: 760px) { .ve-tb button { min-width: 40px; height: 40px; } }

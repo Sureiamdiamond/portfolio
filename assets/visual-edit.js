@@ -17,7 +17,9 @@
     fa: {
       title: 'ویرایش ویژوال',
       hint: 'روی هر متن بزنید تا همان‌جا ویرایشش کنید. کارت‌ها را با موس بکشید؛ روی گوشی از دستگیره‌ی ⠿ بگیرید. برای بردن یک مهارت داخل گروه، آن را وسط کارت گروه رها کنید.',
-      save: 'ذخیره', saving: 'در حال ذخیره…', undo: 'لغو همه', exit: 'خروج', back: 'برگشت یک قدم (Ctrl+Z)', fwd: 'جلو یک قدم (Ctrl+Shift+Z)',
+      save: 'ذخیره', saving: 'در حال ذخیره…', undo: 'لغو همه', exit: 'خروج', back: 'برگشت یک قدم (Ctrl+Z)', fwd: 'انجام دوباره (Ctrl+Shift+Z)',
+      backLabel: 'برگشت', fwdLabel: 'دوباره', undoTip: 'لغو همه‌ی تغییرات ذخیره‌نشده', exitTip: 'خروج از ویرایشگر', saveTip: 'ذخیره‌ی همه‌ی تغییرات روی سایت',
+      alignL: 'چپ‌چین', alignC: 'وسط‌چین', alignR: 'راست‌چین', bigger: 'بزرگ‌تر کردن متن', smaller: 'کوچک‌تر کردن متن', reset: 'برگرداندن شکل متن به حالت اولیه',
       hide: 'پنهان کردن از سایت', show: 'نمایش دوباره در سایت', del: 'حذف', confirmDel: 'این موارد برای همیشه حذف می‌شوند: {n} مورد. ادامه می‌دهید؟',
       saved: 'ذخیره شد. سایت حالا همین شکل است.', unsaved: 'تغییرات ذخیره نشده دارید', none: 'تغییری نیست',
       failed: 'ذخیره نشد: ', offline: 'اتصال برقرار نشد. دوباره امتحان کنید.',
@@ -27,6 +29,8 @@
       title: 'Visual edit',
       hint: 'Click any text to edit it in place. Drag cards with the mouse; on a phone, hold the ⠿ handle. To put a skill inside a group, drop it on the middle of the group card.',
       save: 'Save', saving: 'Saving…', undo: 'Discard all', exit: 'Exit', back: 'Undo (Ctrl+Z)', fwd: 'Redo (Ctrl+Shift+Z)',
+      backLabel: 'Undo', fwdLabel: 'Redo', undoTip: 'Discard all unsaved changes', exitTip: 'Leave the editor', saveTip: 'Save all changes to the site',
+      alignL: 'Align left', alignC: 'Align centre', alignR: 'Align right', bigger: 'Bigger text', smaller: 'Smaller text', reset: 'Reset text style',
       hide: 'Hide from the site', show: 'Show on the site again', del: 'Delete', confirmDel: '{n} item(s) will be deleted for good. Continue?',
       saved: 'Saved. The site now looks like this.', unsaved: 'You have unsaved changes', none: 'No changes',
       failed: 'Not saved: ', offline: 'Could not connect. Try again.',
@@ -427,6 +431,7 @@
     try { el.contentEditable = 'plaintext-only'; } catch (e) { el.contentEditable = 'true'; }
     if (el.contentEditable !== 'plaintext-only') el.contentEditable = 'true';
     editing = el;
+    placeTextBar();
     el.focus();
     // Put the caret where the click was
     const pos = ev && document.caretRangeFromPoint ? document.caretRangeFromPoint(ev.clientX, ev.clientY) : null;
@@ -445,8 +450,61 @@
     el.removeAttribute('contenteditable');
     if (editing === el) editing = null;
     noteText(el);
+    placeTextBar();
     commit();
   };
+
+  // ---- Alignment and size of the text being edited: a small bar above it (left / centre / right, A− A+, reset) ----
+  const pendingStyles = new Map(); // "table:id:field" -> {a: 'left'|'center'|'right'|'', s: size multiplier}
+  const styleOf = (el) => pendingStyles.get(el.dataset.veText) || { a: el.dataset.veBaseAlign || '', s: parseFloat(el.dataset.veBaseSize) || 1 };
+  const applyTextStyle = (el) => {
+    const st = styleOf(el);
+    el.style.textAlign = st.a;
+    el.style.display = st.a ? 'block' : '';
+    el.style.fontSize = st.s !== 1 ? st.s + 'em' : '';
+  };
+  const textBar = document.createElement('div');
+  textBar.className = 've-tb';
+  textBar.hidden = true;
+  const icon = (d) => ({
+    left: '<path d="M4 6h16M4 12h10M4 18h16"/>', center: '<path d="M4 6h16M7 12h10M4 18h16"/>', right: '<path d="M4 6h16M10 12h10M4 18h16"/>',
+  })[d];
+  const barTip = { left: 'alignL', center: 'alignC', right: 'alignR', bigger: 'bigger', smaller: 'smaller', reset: 'reset' };
+  const barButtons = [['left', 'a'], ['center', 'a'], ['right', 'a'], ['smaller', 'A-'], ['bigger', 'A+'], ['reset', '↺']];
+  textBar.innerHTML = barButtons.map(([d, label]) => (['left', 'center', 'right'].includes(d)
+    ? '<button type="button" data-do="' + d + '" aria-label="' + d + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + icon(d) + '</svg></button>'
+    : '<button type="button" data-do="' + d + '" aria-label="' + d + '">' + label + '</button>')).join('');
+  document.body.appendChild(textBar);
+  const placeTextBar = () => {
+    if (!editing) { textBar.hidden = true; return; }
+    const r = editing.getBoundingClientRect();
+    const half = Math.min(Math.max(r.width / 2, 110), window.innerWidth / 2 - 8);
+    textBar.hidden = false;
+    textBar.style.top = Math.max(8, r.top + window.scrollY - 46) + 'px';
+    textBar.style.left = Math.min(Math.max(r.left + r.width / 2, half + 8), window.innerWidth - half - 8) + 'px';
+  };
+  // Pressing a bar button must not blur the text (that would end the edit)
+  textBar.addEventListener('mousedown', (ev) => ev.preventDefault());
+  textBar.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-do]');
+    if (!btn || !editing) return;
+    const el = editing;
+    const cur = styleOf(el);
+    const d = btn.dataset.do;
+    let next = { a: cur.a, s: cur.s };
+    if (['left', 'center', 'right'].includes(d)) next.a = cur.a === d ? '' : d;
+    else if (d === 'bigger') next.s = Math.min(1.6, Math.round((cur.s + 0.1) * 100) / 100);
+    else if (d === 'smaller') next.s = Math.max(0.7, Math.round((cur.s - 0.1) * 100) / 100);
+    else if (d === 'reset') next = { a: '', s: 1 };
+    pendingStyles.set(el.dataset.veText, next);
+    applyTextStyle(el);
+    el.focus();
+    message = '';
+    commit();
+    placeTextBar();
+  });
+  window.addEventListener('scroll', placeTextBar, { passive: true });
+  window.addEventListener('resize', placeTextBar);
   document.addEventListener('input', (ev) => { if (ev.target === editing) noteText(editing); });
   document.addEventListener('focusout', (ev) => { if (ev.target === editing) endText(ev.target); });
   document.addEventListener('keydown', (ev) => {
@@ -480,7 +538,7 @@
     document.querySelectorAll('[data-ve-text][data-ve-orig]').forEach((el) => html.set(el.dataset.veTid, el.innerHTML));
     return {
       layout: layoutOf(pane), zoom: zoomMap(pane), hidden: flagMap(pane, 'data-ve-hidden'), deleted: flagMap(pane, 'data-ve-deleted'),
-      texts: new Map(pendingTexts), html, logos: new Map(pendingLogos),
+      texts: new Map(pendingTexts), styles: new Map(pendingStyles), html, logos: new Map(pendingLogos),
     };
   };
   const restore = (snap) => {
@@ -495,6 +553,9 @@
     showZoom();
     pendingTexts.clear();
     snap.texts.forEach((v, k) => pendingTexts.set(k, v));
+    pendingStyles.clear();
+    snap.styles.forEach((v, k) => pendingStyles.set(k, v));
+    document.querySelectorAll('[data-ve-text]').forEach(applyTextStyle);
     document.querySelectorAll('[data-ve-text][data-ve-orig]').forEach((el) => {
       el.innerHTML = snap.html.has(el.dataset.veTid) ? snap.html.get(el.dataset.veTid) : el.dataset.veHtml;
       el.classList.toggle('ve-text-changed', pendingTexts.has(el.dataset.veText));
@@ -513,8 +574,8 @@
   // Call after every change: the state before it goes on the undo stack
   const commit = () => {
     const next = snapshot();
-    if (current && JSON.stringify([current.layout, current.zoom, current.hidden, current.deleted, [...current.texts], [...current.logos.keys()]])
-      === JSON.stringify([next.layout, next.zoom, next.hidden, next.deleted, [...next.texts], [...next.logos.keys()]])) { refresh(); return; }
+    if (current && JSON.stringify([current.layout, current.zoom, current.hidden, current.deleted, [...current.texts], [...current.styles], [...current.logos.keys()]])
+      === JSON.stringify([next.layout, next.zoom, next.hidden, next.deleted, [...next.texts], [...next.styles], [...next.logos.keys()]])) { refresh(); return; }
     if (current) undoStack.push(current);
     if (undoStack.length > 100) undoStack.shift();
     redoStack.length = 0;
@@ -562,7 +623,7 @@
   bar.className = 've-bar';
   bar.setAttribute('role', 'region');
   bar.innerHTML = '<div class="ve-bar-text"><strong class="ve-title"></strong><span class="ve-status" aria-live="polite"></span><span class="ve-hint"></span></div>'
-    + '<div class="ve-bar-btns"><button type="button" class="ve-btn ve-icon ve-back" disabled>↶</button><button type="button" class="ve-btn ve-icon ve-fwd" disabled>↷</button><button type="button" class="ve-btn ve-save"></button><button type="button" class="ve-btn ve-undo"></button><button type="button" class="ve-btn ve-exit"></button></div>';
+    + '<div class="ve-bar-btns"><button type="button" class="ve-btn ve-icon ve-back" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span class="ve-lbl"></span></button><button type="button" class="ve-btn ve-icon ve-fwd" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg><span class="ve-lbl"></span></button><button type="button" class="ve-btn ve-save"></button><button type="button" class="ve-btn ve-undo"></button><button type="button" class="ve-btn ve-exit"></button></div>';
   document.body.appendChild(bar);
   const statusEl = bar.querySelector('.ve-status');
   const saveBtn = bar.querySelector('.ve-save');
@@ -571,7 +632,7 @@
   let saving = false;
   let message = '';
   let baseline = JSON.stringify(layoutOf(activePane()));
-  const dirty = () => JSON.stringify(layoutOf(activePane())) !== baseline || pendingLogos.size > 0 || pendingTexts.size > 0;
+  const dirty = () => JSON.stringify(layoutOf(activePane())) !== baseline || pendingLogos.size > 0 || pendingTexts.size > 0 || pendingStyles.size > 0;
   function relabel() {
     bar.dir = fa() ? 'rtl' : 'ltr';
     bar.querySelector('.ve-title').textContent = tr('title');
@@ -579,6 +640,13 @@
     saveBtn.textContent = saving ? tr('saving') : tr('save');
     bar.querySelector('.ve-undo').textContent = tr('undo');
     bar.querySelector('.ve-exit').textContent = tr('exit');
+    const tip = (el, text) => { el.title = text; el.setAttribute('aria-label', text); };
+    tip(saveBtn, tr('saveTip'));
+    tip(bar.querySelector('.ve-undo'), tr('undoTip'));
+    tip(bar.querySelector('.ve-exit'), tr('exitTip'));
+    textBar.querySelectorAll('[data-do]').forEach((b) => tip(b, tr(barTip[b.dataset.do])));
+    bar.querySelector('.ve-back .ve-lbl').textContent = tr('backLabel');
+    bar.querySelector('.ve-fwd .ve-lbl').textContent = tr('fwdLabel');
     document.querySelectorAll('.ve-handle').forEach((h) => { h.setAttribute('aria-label', tr('handle')); h.title = tr('handle'); });
     document.querySelectorAll('.ve-logo').forEach((h) => { h.setAttribute('aria-label', tr('logo')); h.title = tr('logo'); });
     document.querySelectorAll('.ve-full').forEach((h) => { h.setAttribute('aria-label', tr('full')); h.title = tr('full'); });
@@ -612,6 +680,7 @@
     if (editing) editing.blur();
     const layout = layoutOf(activePane());
     if (pendingTexts.size) layout.texts = Array.from(pendingTexts, ([key, v]) => { const [t, id, f] = key.split(':'); return { t, id: Number(id), f, v }; });
+    if (pendingStyles.size) layout.text_styles = Object.fromEntries(pendingStyles);
     body.append('layout', JSON.stringify(layout));
     let n = 0;
     pendingLogos.forEach((entry) => { body.append('logo_' + n, entry.file, entry.file.name); body.append('logo_name_' + n, entry.name); n += 1; });
@@ -623,6 +692,7 @@
         baseline = JSON.stringify(layoutOf(activePane()));
         pendingLogos.clear();
         pendingTexts.clear();
+        pendingStyles.clear();
         message = tr('saved');
         relabel();
         refresh();
@@ -859,7 +929,7 @@
     if (picked && picked.closest(LIST) && !picked.closest('.pane').hidden) {
       document.querySelectorAll('.ve-sel').forEach((el) => { if (el !== picked) el.classList.remove('ve-sel'); });
       picked.classList.add('ve-sel');
-    } else if (!ev.target.closest('.ve-bar')) {
+    } else if (!ev.target.closest('.ve-bar, .ve-tb')) {
       document.querySelectorAll('.ve-sel').forEach((el) => el.classList.remove('ve-sel'));
     }
     // Links inside the cards don't navigate away from the editor
