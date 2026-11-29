@@ -33,7 +33,7 @@ function education_item_html(array $item, int $index, string $lang): string {
         . (trim($details) !== '' ? '<p class="edu-details">' . nl2br(e($details)) . '</p>' : '')
         . ($bullets ? '<ul class="edu-bullets">' . implode('', array_map(fn($b) => '<li>' . e($b) . '</li>', $bullets)) . '</ul>' : '')
         . timeline_site($item, $lang);
-    return '<li class="edu-item" style="--dot-o: ' . timeline_dot_opacity($index) . '">'
+    return '<li class="edu-item" data-ve-id="' . (int) ($item['id'] ?? 0) . '" style="--dot-o: ' . timeline_dot_opacity($index) . '">'
         . '<div class="edu-logo">' . org_tile($item, $lang) . '</div>'
         . '<div class="edu-text">' . $text . '</div></li>';
 }
@@ -129,16 +129,16 @@ function skill_card_html(array $group): string {
     $icon = skill_icon_html($item, '');
     $head = $icon . '<span class="skill-name">' . e($item['name']) . '</span>';
     if (!$group['children']) {
-        return '<li class="skill">' . $head . '</li>';
+        return '<li class="skill" data-ve-skill="' . e($item['name']) . '">' . $head . '</li>';
     }
     $panelId = 'skill-panel-' . substr(md5($item['name']), 0, 8);
     $list = '';
     foreach ($group['children'] as $index => $child) {
         $childIcon = skill_icon_html($child, ' skill-icon-sm');
-        $list .= '<li class="skill-child" style="--i:' . $index . '">' . $childIcon . '<span>' . e($child['name']) . '</span></li>';
+        $list .= '<li class="skill-child" data-ve-skill="' . e($child['name']) . '" style="--i:' . $index . '">' . $childIcon . '<span>' . e($child['name']) . '</span></li>';
     }
-    return '<li class="skill skill-parent"><button type="button" class="skill-head" aria-expanded="false" aria-controls="' . $panelId . '">' . $head . '</button>'
-        . '<ul class="skill-panel" id="' . $panelId . '">' . $list . '</ul></li>';
+    return '<li class="skill skill-parent" data-ve-skill="' . e($item['name']) . '"><button type="button" class="skill-head" aria-expanded="false" aria-controls="' . $panelId . '">' . $head . '</button>'
+        . '<ul class="skill-panel" id="' . $panelId . '" data-ve-group="' . e($item['name']) . '">' . $list . '</ul></li>';
 }
 
 /** Languages as "language | level" lines. A certificate or other sub-item is "name | | parent:Language" and sits in that language's panel. */
