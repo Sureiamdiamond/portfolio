@@ -41,8 +41,8 @@ $projectShots = [];
 foreach ($pdo->query('SELECT project_id, path FROM project_media ORDER BY sort, id') as $shot) {
     $projectShots[$shot['project_id']][] = $shot['path'];
 }
-$papers = $pdo->query('SELECT * FROM papers ORDER BY year DESC, sort, id DESC')->fetchAll();
-$slides = $pdo->query('SELECT * FROM presentations ORDER BY year DESC, sort, id DESC')->fetchAll();
+$papers = $pdo->query('SELECT * FROM papers ORDER BY sort, year DESC, id DESC')->fetchAll();
+$slides = $pdo->query('SELECT * FROM presentations ORDER BY sort, year DESC, id DESC')->fetchAll();
 $timeline = $pdo->query('SELECT * FROM timeline ORDER BY sort, id DESC')->fetchAll();
 $education = array_values(array_filter($timeline, fn($t) => $t['kind'] === 'education'));
 $experience = array_values(array_filter($timeline, fn($t) => $t['kind'] === 'experience'));
@@ -151,7 +151,7 @@ function render_pane(string $lang, array $shared): array {
           <?php foreach ($items as $index => $item):
             $current = str_contains(strtolower((string) $item['period']), 'now');
           ?>
-            <li class="tl-item reveal<?= $current ? ' is-current' : '' ?>" data-ve-id="<?= (int) $item['id'] ?>" style="--dot-o: <?= timeline_dot_opacity(count($items) - 1 - $index) ?>">
+            <li class="tl-item reveal<?= $current ? ' is-current' : '' ?>" data-ve-id="<?= (int) $item['id'] ?>" style="--dot-o: <?= timeline_dot_opacity(count($items) - 1 - $index) ?>;<?= icon_zoom_style('tl:' . (int) $item['id']) ?>">
               <article class="tl-card">
                 <?= org_tile($item, $lang) ?>
                 <div class="tl-body">
@@ -231,7 +231,7 @@ function render_pane(string $lang, array $shared): array {
             $options = project_options($p, $lang);
             $primary = $options[0][1] ?? '';
           ?>
-          <article class="card pcard" data-ve-id="<?= (int) $p['id'] ?>" data-kind="<?= e($p['kind']) ?>" data-project="<?= e($p['title']) ?>">
+          <article class="card pcard" data-ve-id="<?= (int) $p['id'] ?>" style="<?= icon_zoom_style('project:' . (int) $p['id']) ?>" data-kind="<?= e($p['kind']) ?>" data-project="<?= e($p['title']) ?>">
             <?php if ($shots): ?>
               <figure class="pcard-shot"><img src="<?= e($shots[0]) ?>" alt="" loading="lazy"></figure>
             <?php endif; ?>
@@ -315,9 +315,9 @@ guest@parsa:~$ <span class="bin-caret">▌</span></pre>
 <?php if (($profile['show_research'] ?? '1') !== '0'): ?>
   <section id="research" class="block reveal">
     <h2><?= e(t('papers', $lang)) ?></h2>
-    <div class="media-grid media-rows">
+    <div class="media-grid media-rows" data-ve-list="papers">
     <?php foreach ($papers as $paper): $files = json_decode((string) ($paper['files'] ?? ''), true) ?: []; ?>
-      <article class="media-card">
+      <article class="media-card" data-ve-id="<?= (int) $paper['id'] ?>">
         <div class="media-thumb"><?php if (!empty($paper['cover'])): ?><img class="media-cover" src="<?= e($paper['cover']) ?>" alt="" width="640" height="400" loading="lazy" decoding="async"><?php endif; ?></div>
         <div class="media-body">
           <h3><?= e(loc($paper, 'title', $lang)) ?><?php if (trim(($paper['venue'] ?? '') . ' ' . ($paper['year'] ?? '')) !== ''): ?> <span class="media-date"><?= e(trim(($paper['venue'] ?? '') . ' ' . ($paper['year'] ?? ''))) ?></span><?php endif; ?></h3>
@@ -352,9 +352,9 @@ guest@parsa:~$ <span class="bin-caret">▌</span></pre>
 <?php if (($profile['show_slides'] ?? '1') !== '0'): ?>
   <section id="slides" class="block reveal">
     <h2><?= e(t('presentations', $lang)) ?></h2>
-    <div class="media-grid media-squares">
+    <div class="media-grid media-squares" data-ve-list="slides">
     <?php foreach ($slides as $s): ?>
-      <article class="media-card">
+      <article class="media-card" data-ve-id="<?= (int) $s['id'] ?>">
         <div class="media-thumb"><?php if (!empty($s['cover'])): ?><img class="media-cover" src="<?= e($s['cover']) ?>" alt="" width="640" height="400" loading="lazy" decoding="async"><?php endif; ?></div>
         <div class="media-body">
           <h3><?= e(loc($s, 'title', $lang)) ?></h3>
