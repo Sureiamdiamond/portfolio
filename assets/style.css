@@ -805,7 +805,7 @@ html[dir="rtl"] .skill-child { transform: translateX(6px); }
 @media (prefers-reduced-motion: reduce) {
   .skill-panel, .skill-child, .skill-head::after { transition: none !important; }
 }
-.loc { display: flex; align-items: center; gap: 6px; margin: 14px 0 0; color: var(--muted); font-size: .81rem; opacity: .8; }
+.loc { display: flex; align-items: center; gap: 6px; margin: 14px 0 0; color: color-mix(in srgb, var(--muted) 80%, transparent); font-size: .81rem; }
 .loc svg { width: 13.6px; height: 13.6px; }
 .lang-card .skill-head, .lang-card { min-height: 48px; }
 .lang-text { display: flex; flex-direction: column; gap: 2px; text-align: start; }
