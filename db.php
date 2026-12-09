@@ -44,7 +44,7 @@ function db(): PDO {
         SQL);
     // Backward-compatible migration: add Persian columns to existing databases.
     $persianColumns = [
-        'projects' => ['title_fa', 'summary_fa', 'github_url', 'appstore_url', 'playstore_url', 'bazaar_url', 'icon', 'extra_links', 'owner', 'owner_fa', 'hidden'],
+        'projects' => ['title_fa', 'summary_fa', 'github_url', 'appstore_url', 'playstore_url', 'bazaar_url', 'icon', 'extra_links', 'owner', 'owner_fa', 'hidden', 'subtitle', 'subtitle_fa'],
         'papers' => ['title_fa', 'hidden'],
         'presentations' => ['title_fa', 'view_url', 'hidden'],
         'timeline' => ['title_fa', 'org_fa', 'period_fa', 'details_fa', 'city', 'city_fa', 'website', 'logo', 'bullets', 'bullets_fa', 'hidden'],
@@ -154,6 +154,7 @@ function db(): PDO {
     run_surname_alef_v34_migration($pdo);
     run_surname_zwnj_v35_migration($pdo);
     run_amountly_project_v36_migration($pdo);
+    run_amountly_subtitle_v37_migration($pdo);
     return $pdo;
 }
 

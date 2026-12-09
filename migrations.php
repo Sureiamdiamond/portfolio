@@ -2458,3 +2458,14 @@ function run_amountly_project_v36_migration(PDO $pdo): void {
     }
     $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . AMOUNTLY_PROJECT_V36_MIGRATION . "', '1')");
 }
+
+const AMOUNTLY_SUBTITLE_V37_MIGRATION = 'migration_amountly_subtitle_v37';
+
+/** Amountly shows "Flutter package" / «پکیج فلاتر» under its name, in the owner line's style. */
+function run_amountly_subtitle_v37_migration(PDO $pdo): void {
+    if ($pdo->query("SELECT 1 FROM profile WHERE k = '" . AMOUNTLY_SUBTITLE_V37_MIGRATION . "'")->fetchColumn()) {
+        return;
+    }
+    $pdo->prepare("UPDATE projects SET subtitle = ?, subtitle_fa = ? WHERE LOWER(TRIM(title)) = 'amountly'")->execute(['Flutter package', 'پکیج فلاتر']);
+    $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . AMOUNTLY_SUBTITLE_V37_MIGRATION . "', '1')");
+}
