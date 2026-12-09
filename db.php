@@ -153,6 +153,7 @@ function db(): PDO {
     run_hide_helm_v33_migration($pdo);
     run_surname_alef_v34_migration($pdo);
     run_surname_zwnj_v35_migration($pdo);
+    run_amountly_project_v36_migration($pdo);
     return $pdo;
 }
 

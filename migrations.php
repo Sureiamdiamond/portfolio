@@ -2388,3 +2388,73 @@ function run_surname_zwnj_v35_migration(PDO $pdo): void {
     migration_log('surname zwnj v35: ' . json_encode($changed, JSON_UNESCAPED_UNICODE));
     $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . SURNAME_ZWNJ_V35_MIGRATION . "', '1')");
 }
+
+const AMOUNTLY_MAIN_DART = <<<'DART'
+// Amountly: a money input that spells the amount in words as you type.
+// pub.dev: https://pub.dev/packages/amountly
+import 'package:amountly/amountly.dart';
+import 'package:flutter/material.dart';
+
+void main() => runApp(const AmountlyDemo());
+
+class AmountlyDemo extends StatelessWidget {
+  const AmountlyDemo({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Amountly',
+      home: Scaffold(
+        appBar: AppBar(title: const Text('Amountly')),
+        body: Padding(
+          padding: const EdgeInsets.all(16),
+          child: MoneyWordsField(
+            initialCurrency: Currency.irt,
+            currencies: [Currency.irt, Currency.usd, Currency.eur],
+            language: WordsLanguage.fa,
+            isRequired: true,
+            onChanged: (Money? money) => debugPrint('$money'),
+          ),
+        ),
+      ),
+    );
+  }
+}
+DART;
+
+const AMOUNTLY_PROJECT_V36_MIGRATION = 'migration_amountly_project_v36';
+
+/** Amountly: Parsa's own Flutter package on pub.dev. Card links are GitHub and pub.dev (an extra link); the IDE folder lib/projects/amountly gets a small main.dart that uses the package. */
+function run_amountly_project_v36_migration(PDO $pdo): void {
+    if ($pdo->query("SELECT 1 FROM profile WHERE k = '" . AMOUNTLY_PROJECT_V36_MIGRATION . "'")->fetchColumn()) {
+        return;
+    }
+    $find = $pdo->prepare('SELECT id FROM projects WHERE LOWER(TRIM(title)) = ?');
+    $find->execute(['amountly']);
+    $id = $find->fetchColumn();
+    if ($id === false) {
+        $sort = (int) $pdo->query('SELECT COALESCE(MAX(sort), 0) + 1 FROM projects')->fetchColumn();
+        $insert = $pdo->prepare('INSERT INTO projects (title, title_fa, kind, summary, summary_fa, tags, url, github_url, icon, extra_links, sort)
+            VALUES (:title, :title_fa, :kind, :summary, :summary_fa, :tags, :url, :github_url, :icon, :extra_links, :sort)');
+        $insert->execute([
+            'title' => 'Amountly',
+            'title_fa' => 'Amountly',
+            'kind' => 'work',
+            'summary' => "Amountly is an open-source Flutter package, published on pub.dev, for entering money amounts. As you type, it spells the amount out in words under the field, in English or Persian, so a typo like an extra zero is caught before it becomes a wrong payment. It supports 23 currencies including Iranian Toman and Rial, a searchable currency picker, the right number of decimals per currency, thousands separators, Persian and Arabic digits on screen with Latin digits sent to the API, and min/max validation. Amounts are stored as whole minor units, so sums are always exact, and the pure Dart core (Money, NumberToWords) works outside widgets too.",
+            'summary_fa' => "Amountly یک پکیج متن‌باز فلاتر است که روی pub.dev منتشر شده و برای وارد کردن مبلغ پول ساخته شده است. هم‌زمان با تایپ، مبلغ را به حروف زیر فیلد می‌نویسد، به فارسی یا انگلیسی، تا اشتباه‌هایی مثل یک صفر اضافه پیش از پرداخت اشتباه دیده شوند. از ۲۳ واحد پول از جمله تومان و ریال پشتیبانی می‌کند و انتخابگر واحد پول با جست‌وجو، تعداد اعشار درست برای هر ارز، جداکنندهٔ هزارگان، نمایش رقم‌های فارسی و عربی روی صفحه همراه با ارسال رقم‌های لاتین به API و اعتبارسنجی حداقل و حداکثر دارد. مبلغ‌ها به صورت عدد صحیح در کوچک‌ترین واحد نگه‌داری می‌شوند تا جمع‌ها همیشه دقیق باشند و هستهٔ دارت خالص آن (Money و NumberToWords) بیرون از ویجت‌ها هم کار می‌کند.",
+            'tags' => 'Flutter, Dart, pub.dev, Open source',
+            'url' => '',
+            'github_url' => 'https://github.com/Sureiamdiamond/amountly',
+            'icon' => 'assets/img/projects/amountly-icon.png',
+            'extra_links' => json_encode([['label' => 'pub.dev', 'label_fa' => 'pub.dev', 'url' => 'https://pub.dev/packages/amountly']], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'sort' => $sort,
+        ]);
+        $id = $pdo->lastInsertId();
+    }
+    $hasMain = $pdo->prepare("SELECT 1 FROM project_files WHERE project_id = ? AND path = 'main.dart'");
+    $hasMain->execute([$id]);
+    if (!$hasMain->fetchColumn()) {
+        $pdo->prepare("INSERT INTO project_files (project_id, path, content) VALUES (?, 'main.dart', ?)")->execute([$id, AMOUNTLY_MAIN_DART]);
+    }
+    $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . AMOUNTLY_PROJECT_V36_MIGRATION . "', '1')");
+}
