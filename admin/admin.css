@@ -74,8 +74,10 @@ main.login { position: relative; width: 100%; max-width: 400px; margin: 0; paddi
   background: rgba(6, 6, 6, .92); border: 1px solid rgba(227, 21, 26, .55); border-radius: 18px;
   box-shadow: 0 18px 50px rgba(0, 0, 0, .55), 0 0 0 1px rgba(0, 0, 0, .6), 0 0 34px rgba(227, 21, 26, .22);
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
-main.login::before { content: ""; position: absolute; inset: 0 0 auto; height: 4px; background: linear-gradient(90deg, #8E0A10, #E3151A 50%, #8E0A10); }
-main.login h1 { color: #FFFFFF; font-size: 1.5rem; margin: 4px 0 6px; padding-bottom: 12px; border-bottom: 1px solid rgba(227, 21, 26, .35); }
+main.login .login-head { position: relative; display: flex; justify-content: center; align-items: center; margin: -26px -24px 16px; padding: 18px 24px 16px;
+  background: linear-gradient(180deg, #E8191F, #A80C12); border-bottom: 1px solid rgba(0, 0, 0, .5); }
+main.login h1 { margin: 0; padding: 0; border: 0; line-height: 0; }
+main.login h1 img { display: block; height: 72px; width: auto; }
 main.login form { padding: 0; margin: 0; background: none; border: 0; box-shadow: none; }
 main.login label { color: #EDEDED; }
 main.login input { background: #121212; border-color: #3A3A3A; color: #FFFFFF; caret-color: #E3151A; }
@@ -87,17 +89,37 @@ main.login button[type="submit"] { width: 100%; min-height: 46px; background: li
 main.login button[type="submit"]:hover { background: linear-gradient(180deg, #F2232A, #C10F17); border-color: #FF3B40; }
 main.login button[type="submit"]:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; }
 main.login .msg.err { background: rgba(227, 21, 26, .16); color: #FFB3B3; border-color: rgba(227, 21, 26, .5); }
-main.login .lang-nav { display: flex; justify-content: flex-end; margin-bottom: 6px; }
-main.login .lang-nav a { color: #D6D6D6; }
-main.login .lang-nav a:hover { color: #FFFFFF; background: rgba(255, 255, 255, .06); }
-main.login .lang-nav [aria-current], main.login .lang-nav strong { background: #E3151A; color: #FFFFFF; }
-/* Phone portrait: the card sits in the light top part of the picture so the mask stays visible below it */
-@media (max-width: 760px) and (orientation: portrait) {
-  body.login-page { align-items: flex-start; padding: max(4vh, env(safe-area-inset-top)) 14px 16px; background-attachment: scroll; background-position: center top; }
-  main.login { padding: 18px 18px 16px; }
-  main.login h1 { font-size: 1.25rem; padding-bottom: 8px; }
-  main.login label { margin: 10px 0 5px; }
-  main.login form p { margin-top: 14px; }
+main.login .lang-nav { position: absolute; top: 10px; inset-inline-end: 12px; display: flex; }
+main.login .lang-nav a { color: #FFFFFF; }
+main.login .lang-nav a:hover { background: rgba(0, 0, 0, .18); }
+main.login .lang-nav [aria-current], main.login .lang-nav strong { background: #0A0A0A; color: #FFFFFF; }
+/* Wide screens: the card sits top-right over the suit so the whole face (mask and eye) on the left stays visible */
+@media (min-aspect-ratio: 1/1) {
+  body.login-page { align-items: flex-start; justify-content: flex-end; padding: 5vh 6vw; }
+  html[dir="rtl"] body.login-page { justify-content: flex-start; } /* flex-start is the right side in RTL */
+}
+/* Tall screens (phones, also in desktop-site mode): the card sits in the light top part, the face stays fully visible below it */
+@media (max-aspect-ratio: 1/1) {
+  body.login-page { align-items: flex-start; padding: max(3vh, env(safe-area-inset-top)) 14px 16px; background-attachment: scroll; background-position: center bottom; }
+  main.login { padding: 16px 18px 16px; }
+  main.login .login-head { margin: -16px -18px 12px; padding: 12px 18px 10px; }
+  main.login h1 img { height: 52px; }
+  main.login label { margin: 8px 0 4px; }
+  main.login input { min-height: 42px; }
+  main.login form p { margin-top: 12px; }
+  main.login .lang-nav { top: 8px; inset-inline-end: 8px; font-size: .78rem; }
+  main.login .lang-nav a, main.login .lang-nav strong { padding: 3px 7px; }
+}
+/* Short phones (iPhone SE size): a tighter card so it ends above the mask */
+@media (max-aspect-ratio: 1/1) and (max-height: 620px) {
+  body.login-page { padding-top: 10px; }
+  main.login { padding: 12px 14px; }
+  main.login .login-head { margin: -12px -14px 8px; padding: 8px 14px 6px; }
+  main.login h1 img { height: 40px; }
+  main.login label { margin: 6px 0 3px; font-size: .8rem; }
+  main.login input { min-height: 40px; padding: 8px 10px; }
+  main.login form p { margin-top: 10px; }
+  main.login button[type="submit"] { min-height: 42px; }
 }
 /* iOS ignores fixed backgrounds and zooms them; keep it scrolling there */
 @supports (-webkit-touch-callout: none) { body.login-page { background-attachment: scroll; } }
