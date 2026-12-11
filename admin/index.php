@@ -48,6 +48,89 @@ function admin_account(array $config): array {
     return ['username' => ADMIN_USERNAME, 'admin_hash' => (string) $config['admin_hash']];
 }
 
+/**
+ * Streams a zip of the whole site folder: code, a consistent copy of the database, uploads, config.php and data/.
+ * Skips the live database file (its snapshot goes in instead), SQLite temp files, the FTP deploy state and logs.
+ */
+function send_site_backup(): void {
+    @set_time_limit(0);
+    @ignore_user_abort(false);
+    $root = realpath(__DIR__ . '/..');
+    $tmpDir = DATA_DIR . '/backup-tmp';
+    if (!is_dir($tmpDir) && !mkdir($tmpDir, 0700, true)) {
+        throw new RuntimeException(t('backup.failed'));
+    }
+    foreach (glob($tmpDir . '/*') ?: [] as $old) {
+        @unlink($old);
+    }
+    $stamp = date('Y-m-d_His');
+    $snap = $tmpDir . '/site.db';
+    db()->exec('VACUUM INTO ' . db()->quote($snap));
+    $skip = static function (string $rel): bool {
+        return $rel === 'data/site.db'
+            || str_starts_with($rel, 'data/backup-tmp/')
+            || preg_match('~(^|/)(\.git|\.well-known)(/|$)~', $rel)
+            || preg_match('~\.(db-wal|db-shm|db-journal)$~', $rel)
+            || preg_match('~(^|/)(error_log|\.ftp-deploy-sync-state\.json)$~', $rel);
+    };
+    $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
+    $stored = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf', 'zip', 'gz', 'mp4', 'mp3', 'woff', 'woff2', '3mf'];
+    $prefix = 'parsabanitaba-site/';
+    if (class_exists('ZipArchive')) {
+        $out = $tmpDir . '/backup-' . $stamp . '.zip';
+        $zip = new ZipArchive();
+        if ($zip->open($out, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            throw new RuntimeException(t('backup.failed'));
+        }
+        foreach ($files as $f) {
+            if (!$f->isFile() || !$f->isReadable()) {
+                continue;
+            }
+            $rel = str_replace('\\', '/', substr($f->getPathname(), strlen($root) + 1));
+            if ($skip($rel)) {
+                continue;
+            }
+            $zip->addFile($f->getPathname(), $prefix . $rel);
+            if (in_array(strtolower($f->getExtension()), $stored, true)) {
+                $zip->setCompressionName($prefix . $rel, ZipArchive::CM_STORE);
+            }
+        }
+        $zip->addFile($snap, $prefix . 'data/site.db');
+        if (!$zip->close()) {
+            throw new RuntimeException(t('backup.failed'));
+        }
+        $name = 'parsabanitaba-backup-' . $stamp . '.zip';
+        $type = 'application/zip';
+    } else {
+        $out = $tmpDir . '/backup-' . $stamp . '.tar';
+        $tar = new PharData($out);
+        foreach ($files as $f) {
+            if (!$f->isFile() || !$f->isReadable()) {
+                continue;
+            }
+            $rel = str_replace('\\', '/', substr($f->getPathname(), strlen($root) + 1));
+            if (!$skip($rel)) {
+                $tar->addFile($f->getPathname(), $prefix . $rel);
+            }
+        }
+        $tar->addFile($snap, $prefix . 'data/site.db');
+        unset($tar);
+        $name = 'parsabanitaba-backup-' . $stamp . '.tar';
+        $type = 'application/x-tar';
+    }
+    @unlink($snap);
+    while (ob_get_level()) {
+        ob_end_clean();
+    }
+    header('Content-Type: ' . $type);
+    header('Content-Disposition: attachment; filename="' . $name . '"');
+    header('Content-Length: ' . filesize($out));
+    header('Cache-Control: no-store');
+    readfile($out);
+    @unlink($out);
+    exit;
+}
+
 /** Stores the account in data/, which deploys never overwrite and the web cannot read. */
 function save_admin_account(string $username, string $hash): void {
     $file = DATA_DIR . '/admin_hash.php';
@@ -599,6 +682,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare('DELETE FROM folders WHERE id = ?')->execute([$id]);
                 header('Location: index.php?t=files');
                 exit;
+            }
+
+            // Full backup: the whole site folder (code, database snapshot, uploads, config) as one zip, for moving to another host
+            if ($action === 'backup') {
+                send_site_backup();
             }
 
             // Info page: plan values and renewal dates that PHP cannot read from the server
@@ -1455,6 +1543,14 @@ if ($loggedIn) {
           <?php foreach ($st['php_limits'] as $k => $v): ?><dt dir="ltr"><?= e($k) ?></dt><dd dir="ltr"><?= e((string) $v) ?></dd><?php endforeach; ?>
         </dl>
       </div>
+
+      <form method="post" class="card">
+        <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+        <input type="hidden" name="action" value="backup">
+        <h3><?= e(t('backup.heading')) ?></h3>
+        <p class="muted"><?= e(t('backup.hint')) ?></p>
+        <p><button type="submit" class="primary"><?= e(t('backup.button')) ?></button></p>
+      </form>
 
       <form method="post" class="card" autocomplete="off">
         <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
