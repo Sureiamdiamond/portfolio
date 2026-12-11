@@ -18,16 +18,23 @@ RewriteRule ^(.*)$ https://parsabanitaba.ir/$1 [R=301,L,QSA]
   Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
 </IfModule>
 
-# Never serve the database, the config file, the data folder, the PHP includes or hidden files (the .well-known folder stays open)
-RedirectMatch 403 ^/data/
-RedirectMatch 403 ^/config\.php$
-RedirectMatch 403 ^/\.github/
-RedirectMatch 403 ^/(db|theme|i18n|migrations|timeline|project_tree|skill_icons)\.php$
-RedirectMatch 403 ^/admin/lang\.php$
+# Never serve the database, the config file, the data folder, the PHP includes or hidden files (the .well-known folder stays open).
+# RewriteRule paths are relative to this folder, so these rules also hold when the site is opened under a sub-path (the host's temporary ~user address) or moved into a subfolder.
+RewriteRule ^(data|\.github)(/|$) - [F,L]
+RewriteRule ^(config|config\.sample|db|theme|i18n|migrations|timeline|project_tree|skill_icons)\.php$ - [F,L]
+RewriteRule ^admin/lang\.php$ - [F,L]
 RedirectMatch 403 (^|/)\.(?!well-known/)
-<FilesMatch "\.(db|sqlite|bak|md|log|json)$">
+<FilesMatch "\.(db|sqlite|sqlite3|db-wal|db-shm|db-journal|sql|bak|old|orig|swp|tmp|md|log|json|ini|tar)$">
+  Require all denied
+</FilesMatch>
+# PHP writes its errors to a file named error_log in the folder of the script; it can hold paths and queries
+<FilesMatch "^(error_log|php_errors?\.log)$">
   Require all denied
 </FilesMatch>
 
-# Never run PHP that was uploaded
-RewriteRule ^uploads/.*\.(php[0-9]?|phtml|phar)$ - [F,L]
+# The admin panel only over HTTPS on the real domain: opened through the server's bare IP (plain HTTP), it is sent to the domain instead
+RewriteCond %{HTTP_HOST} ^[0-9.]+(:[0-9]+)?$
+RewriteRule ^admin(/.*)?$ https://parsabanitaba.ir/admin$1 [R=302,L]
+
+# Never run anything that was uploaded
+RewriteRule ^uploads/.*\.(php[0-9]?|phtml|pht|phps|phar|cgi|pl|py|sh|shtml|htaccess)$ - [F,L,NC]
