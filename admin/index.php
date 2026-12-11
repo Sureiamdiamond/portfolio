@@ -962,8 +962,10 @@ if ($loggedIn) {
 <body<?= $loggedIn ? '' : ' class="login-page"' ?>>
 <main class="<?= $loggedIn ? 'shell' : 'login' ?>">
 <?php if (!$loggedIn): ?>
-  <nav class="lang-nav" aria-label="<?= e(t('lang.label')) ?>"><?= admin_lang_links() ?></nav>
-  <h1><?= e(t('login.title')) ?></h1>
+  <div class="login-head">
+    <nav class="lang-nav" aria-label="<?= e(t('lang.label')) ?>"><?= admin_lang_links() ?></nav>
+    <h1><img src="../assets/img/admin/spider-logo.png" alt="<?= e(t('login.title')) ?>" width="147" height="192"></h1>
+  </div>
   <?php if ($error): ?><div class="msg err"><?= e($error) ?></div><?php endif; ?>
   <form method="post">
     <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
