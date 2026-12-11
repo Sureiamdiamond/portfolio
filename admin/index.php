@@ -959,7 +959,7 @@ if ($loggedIn) {
 <link rel="stylesheet" href="admin.css?v=<?= substr(md5((string) @file_get_contents(__DIR__ . '/admin.css')), 0, 8) ?>">
 <script>const ADMIN_T = <?= json_encode(['photo' => t('profile.photo_hint'), 'cv' => t('profile.cv_label'), 'kb' => 'KB', 'previewFailed' => t('theme.preview_failed')], JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;</script>
 </head>
-<body>
+<body<?= $loggedIn ? '' : ' class="login-page"' ?>>
 <main class="<?= $loggedIn ? 'shell' : 'login' ?>">
 <?php if (!$loggedIn): ?>
   <nav class="lang-nav" aria-label="<?= e(t('lang.label')) ?>"><?= admin_lang_links() ?></nav>

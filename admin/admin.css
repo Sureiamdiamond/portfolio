@@ -59,10 +59,48 @@ main.shell { display: grid; grid-template-columns: 260px minmax(0, 1fr); min-hei
 .side-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .content { min-width: 0; padding: 26px clamp(14px, 3vw, 36px) 60px; max-width: 1240px; width: 100%; }
 
-/* Login page */
-main.login { max-width: 420px; margin: 8vh auto; padding: 16px; }
-main.login form { padding: 24px; }
-main.login .lang-nav { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+/* Login page: Spider-Man artwork as the full-page background, red and black card on top (same in light and dark) */
+body.login-page {
+  --bg: #0A0A0A; --surface: #111111; --surface-2: #161616; --fg: #F5F5F5; --muted: #B8B8B8; --border: #2A2A2A; --border-strong: #3A3A3A;
+  --accent: #E3151A; --accent-2: #B10D14; --accent-soft: rgba(227, 21, 26, .18); --on-accent: #FFFFFF; --danger: #FF8A8A; --danger-soft: rgba(227, 21, 26, .16);
+  color-scheme: dark;
+  min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background-color: #0A0A0A;
+  background-image: url("../assets/img/admin/login-bg.jpg");
+  background-image: image-set(url("../assets/img/admin/login-bg.webp") type("image/webp"), url("../assets/img/admin/login-bg.jpg") type("image/jpeg"));
+  background-size: cover; background-position: center 62%; background-repeat: no-repeat; background-attachment: fixed;
+}
+main.login { position: relative; width: 100%; max-width: 400px; margin: 0; padding: 26px 24px 22px; overflow: hidden;
+  background: rgba(6, 6, 6, .92); border: 1px solid rgba(227, 21, 26, .55); border-radius: 18px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .55), 0 0 0 1px rgba(0, 0, 0, .6), 0 0 34px rgba(227, 21, 26, .22);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+main.login::before { content: ""; position: absolute; inset: 0 0 auto; height: 4px; background: linear-gradient(90deg, #8E0A10, #E3151A 50%, #8E0A10); }
+main.login h1 { color: #FFFFFF; font-size: 1.5rem; margin: 4px 0 6px; padding-bottom: 12px; border-bottom: 1px solid rgba(227, 21, 26, .35); }
+main.login form { padding: 0; margin: 0; background: none; border: 0; box-shadow: none; }
+main.login label { color: #EDEDED; }
+main.login input { background: #121212; border-color: #3A3A3A; color: #FFFFFF; caret-color: #E3151A; }
+main.login input:hover { border-color: #5A1A1D; }
+main.login input:focus { border-color: #E3151A; box-shadow: 0 0 0 3px rgba(227, 21, 26, .28); }
+main.login input:-webkit-autofill { -webkit-text-fill-color: #FFFFFF; -webkit-box-shadow: 0 0 0 40px #121212 inset; caret-color: #E3151A; }
+main.login form p { margin: 20px 0 0; }
+main.login button[type="submit"] { width: 100%; min-height: 46px; background: linear-gradient(180deg, #E8191F, #B10D14); border: 1px solid #E3151A; color: #FFFFFF; font-weight: 700; letter-spacing: .02em; box-shadow: 0 6px 18px rgba(227, 21, 26, .35); }
+main.login button[type="submit"]:hover { background: linear-gradient(180deg, #F2232A, #C10F17); border-color: #FF3B40; }
+main.login button[type="submit"]:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; }
+main.login .msg.err { background: rgba(227, 21, 26, .16); color: #FFB3B3; border-color: rgba(227, 21, 26, .5); }
+main.login .lang-nav { display: flex; justify-content: flex-end; margin-bottom: 6px; }
+main.login .lang-nav a { color: #D6D6D6; }
+main.login .lang-nav a:hover { color: #FFFFFF; background: rgba(255, 255, 255, .06); }
+main.login .lang-nav [aria-current], main.login .lang-nav strong { background: #E3151A; color: #FFFFFF; }
+/* Phone portrait: the card sits in the light top part of the picture so the mask stays visible below it */
+@media (max-width: 760px) and (orientation: portrait) {
+  body.login-page { align-items: flex-start; padding: max(4vh, env(safe-area-inset-top)) 14px 16px; background-attachment: scroll; background-position: center top; }
+  main.login { padding: 18px 18px 16px; }
+  main.login h1 { font-size: 1.25rem; padding-bottom: 8px; }
+  main.login label { margin: 10px 0 5px; }
+  main.login form p { margin-top: 14px; }
+}
+/* iOS ignores fixed backgrounds and zooms them; keep it scrolling there */
+@supports (-webkit-touch-callout: none) { body.login-page { background-attachment: scroll; } }
 
 /* Phone and tablet: a top bar with the menu as scrolling tabs */
 @media (max-width: 900px) {
