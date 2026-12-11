@@ -54,7 +54,7 @@ function admin_account(array $config): array {
  */
 function send_site_backup(): void {
     @set_time_limit(0);
-    @ignore_user_abort(false);
+    @ignore_user_abort(true);
     $root = realpath(__DIR__ . '/..');
     $tmpDir = DATA_DIR . '/backup-tmp';
     if (!is_dir($tmpDir) && !mkdir($tmpDir, 0700, true)) {
@@ -63,8 +63,16 @@ function send_site_backup(): void {
     foreach (glob($tmpDir . '/*') ?: [] as $old) {
         @unlink($old);
     }
+    @file_put_contents($tmpDir . '/.htaccess', "Require all denied\n");
     $stamp = date('Y-m-d_His');
-    $snap = $tmpDir . '/site.db';
+    // The temporary files get an unguessable name and are removed however the request ends (even a cancelled download)
+    $rand = bin2hex(random_bytes(12));
+    $snap = $tmpDir . '/site-' . $rand . '.db';
+    register_shutdown_function(static function () use ($tmpDir, $rand): void {
+        foreach (glob($tmpDir . '/*' . $rand . '*') ?: [] as $left) {
+            @unlink($left);
+        }
+    });
     db()->exec('VACUUM INTO ' . db()->quote($snap));
     $skip = static function (string $rel): bool {
         return $rel === 'data/site.db'
@@ -77,7 +85,7 @@ function send_site_backup(): void {
     $stored = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf', 'zip', 'gz', 'mp4', 'mp3', 'woff', 'woff2', '3mf'];
     $prefix = 'parsabanitaba-site/';
     if (class_exists('ZipArchive')) {
-        $out = $tmpDir . '/backup-' . $stamp . '.zip';
+        $out = $tmpDir . '/backup-' . $rand . '.zip';
         $zip = new ZipArchive();
         if ($zip->open($out, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
             throw new RuntimeException(t('backup.failed'));
@@ -102,7 +110,7 @@ function send_site_backup(): void {
         $name = 'parsabanitaba-backup-' . $stamp . '.zip';
         $type = 'application/zip';
     } else {
-        $out = $tmpDir . '/backup-' . $stamp . '.tar';
+        $out = $tmpDir . '/backup-' . $rand . '.tar';
         $tar = new PharData($out);
         foreach ($files as $f) {
             if (!$f->isFile() || !$f->isReadable()) {

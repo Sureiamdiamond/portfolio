@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+// Errors go to the server's log, never to the visitor's page (paths and queries stay private)
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
+
 const DATA_DIR = __DIR__ . '/data';
 require_once __DIR__ . '/migrations.php';
 const UPLOAD_DIR = __DIR__ . '/uploads';
@@ -13,6 +17,10 @@ function db(): PDO {
     }
     if (!is_dir(DATA_DIR)) {
         mkdir(DATA_DIR, 0755, true);
+    }
+    // A second lock on the data folder (database, password hash, backups), in case the site's main rules are ever missing
+    if (!is_file(DATA_DIR . '/.htaccess')) {
+        @file_put_contents(DATA_DIR . '/.htaccess', "Require all denied\n");
     }
     $pdo = new PDO('sqlite:' . DATA_DIR . '/site.db', null, null, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
