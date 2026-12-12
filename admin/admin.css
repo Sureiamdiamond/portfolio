@@ -94,10 +94,16 @@ main.login .lang-nav a { color: #FFFFFF; }
 main.login .lang-nav a:hover { background: rgba(0, 0, 0, .18); }
 main.login .lang-nav [aria-current], main.login .lang-nav strong { background: #0A0A0A; color: #FFFFFF; }
 /* Wide screens: the card sits top-right over the suit so the whole face (mask and eye) on the left stays visible */
+/* Wide screens: the artwork turned 90° to the right (upright face, landscape file) and the card sits right over the eyes.
+   With background-position in percent, the image point at 38.5% / 26% (between the eyes) lands at 38.5vw / 26vh. */
 @media (min-aspect-ratio: 1/1) {
-  body.login-page { align-items: flex-start; justify-content: flex-end; padding: 5vh 6vw; }
-  html[dir="rtl"] body.login-page { justify-content: flex-start; } /* flex-start is the right side in RTL */
+  body.login-page { display: block; min-height: 100vh; padding: 0;
+    background-image: url("../assets/img/admin/login-bg-wide.jpg");
+    background-image: image-set(url("../assets/img/admin/login-bg-wide.webp") type("image/webp"), url("../assets/img/admin/login-bg-wide.jpg") type("image/jpeg"));
+    background-position: 38.5% 26%; }
+  main.login { position: absolute; left: 38.5vw; top: max(26vh, 200px); width: min(400px, calc(100vw - 32px)); transform: translate(-50%, -50%); }
 }
+@media (min-aspect-ratio: 1/1) and (max-width: 560px) { main.login { left: 50vw; } }
 /* Tall screens (phones, also in desktop-site mode): the card sits in the light top part, the face stays fully visible below it */
 @media (max-aspect-ratio: 1/1) {
   body.login-page { align-items: flex-start; padding: max(3vh, env(safe-area-inset-top)) 14px 16px; background-attachment: scroll; background-position: center bottom; }
