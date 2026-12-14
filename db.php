@@ -164,6 +164,8 @@ function db(): PDO {
     run_amountly_project_v36_migration($pdo);
     run_amountly_subtitle_v37_migration($pdo);
     run_resumes_v38_migration($pdo);
+    run_rtl_radar_project_v39_migration($pdo);
+    run_rtl_radar_subtitle_v40_migration($pdo);
     return $pdo;
 }
 

@@ -2490,3 +2490,80 @@ function run_resumes_v38_migration(PDO $pdo): void {
         remove_upload($old);
     }
 }
+
+const RTL_RADAR_MAIN_DART = <<<'DART'
+// RTL Radar: a debug overlay that finds right-to-left layout bugs.
+// pub.dev: https://pub.dev/packages/rtl_radar
+import 'package:flutter/material.dart';
+import 'package:rtl_radar/rtl_radar.dart';
+
+void main() => runApp(const RtlRadarDemo());
+
+class RtlRadarDemo extends StatelessWidget {
+  const RtlRadarDemo({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'RTL Radar',
+      locale: const Locale('fa'),
+      builder: (context, child) => RtlRadar(child: child!),
+      home: Scaffold(
+        appBar: AppBar(title: const Text('RTL Radar')),
+        body: const Padding(
+          padding: EdgeInsets.all(16),
+          child: Text('سلام دنیا'),
+        ),
+      ),
+    );
+  }
+}
+DART;
+
+const RTL_RADAR_PROJECT_V39_MIGRATION = 'migration_rtl_radar_project_v39';
+
+/** RTL Radar: Parsa's own Flutter package on pub.dev. Card links are GitHub and pub.dev (an extra link); the IDE folder gets a small main.dart that uses the package. */
+function run_rtl_radar_project_v39_migration(PDO $pdo): void {
+    if ($pdo->query("SELECT 1 FROM profile WHERE k = '" . RTL_RADAR_PROJECT_V39_MIGRATION . "'")->fetchColumn()) {
+        return;
+    }
+    $find = $pdo->prepare('SELECT id FROM projects WHERE LOWER(TRIM(title)) = ?');
+    $find->execute(['rtl radar']);
+    $id = $find->fetchColumn();
+    if ($id === false) {
+        $sort = (int) $pdo->query('SELECT COALESCE(MAX(sort), 0) + 1 FROM projects')->fetchColumn();
+        $insert = $pdo->prepare('INSERT INTO projects (title, title_fa, kind, summary, summary_fa, tags, url, github_url, icon, extra_links, sort)
+            VALUES (:title, :title_fa, :kind, :summary, :summary_fa, :tags, :url, :github_url, :icon, :extra_links, :sort)');
+        $insert->execute([
+            'title' => 'RTL Radar',
+            'title_fa' => 'RTL Radar',
+            'kind' => 'work',
+            'summary' => "RTL Radar is an open-source Flutter package, published on pub.dev, that finds right-to-left layout bugs in Flutter apps. Wrap your app in one widget and, in debug mode, every RTL problem gets a numbered badge on the live screen; tap it to see the problem, the exact file and line of the widget, and a copyable fix. It ships 8 rules (non-directional insets, alignment, borders and Positioned, TextAlign, icons that do not mirror, bidi text, hard-coded directions), a Flip button that previews the selected widget or the whole app in the other direction, a controller to drive it from code, and a scanner for widget tests and CI. The bidi analyzer and fixer are pure Dart. It has a live phone-sized demo on GitHub Pages.",
+            'summary_fa' => "RTL Radar یک پکیج متن‌باز فلاتر است که روی pub.dev منتشر شده و خطاهای چیدمان راست‌به‌چپ را در اپ‌های Flutter پیدا می‌کند. کل اپ را داخل یک ویجت قرار می‌دهید و در حالت دیباگ، هر مشکل RTL روی صفحهٔ زنده یک نشان شماره‌دار می‌گیرد؛ با لمس آن، مشکل، فایل و خط دقیق ویجت و یک راه‌حل قابل کپی را می‌بینید. این پکیج ۸ قاعده دارد (فاصله‌های غیرجهت‌دار، تراز، حاشیه‌ها و Positioned، TextAlign، آیکون‌هایی که آینه نمی‌شوند، متن دوطرفه و جهت‌های ثابت در کد)، دکمهٔ Flip که ویجت انتخاب‌شده یا کل اپ را در جهت مقابل نشان می‌دهد، یک کنترلر برای کار با آن از داخل کد، و یک اسکنر برای تست‌های ویجت و CI. تحلیلگر و اصلاح‌گر متن دوطرفه با Dart خالص نوشته شده‌اند. نسخهٔ نمایشی زندهٔ آن با اندازهٔ صفحهٔ موبایل روی GitHub Pages قرار دارد.",
+            'tags' => 'Flutter, Dart, pub.dev, Open source',
+            'url' => '',
+            'github_url' => 'https://github.com/Sureiamdiamond/rtl_radar',
+            'icon' => 'assets/img/projects/rtl-radar-icon.png',
+            'extra_links' => json_encode([['label' => 'pub.dev', 'label_fa' => 'pub.dev', 'url' => 'https://pub.dev/packages/rtl_radar']], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'sort' => $sort,
+        ]);
+        $id = $pdo->lastInsertId();
+    }
+    $hasMain = $pdo->prepare("SELECT 1 FROM project_files WHERE project_id = ? AND path = 'main.dart'");
+    $hasMain->execute([$id]);
+    if (!$hasMain->fetchColumn()) {
+        $pdo->prepare("INSERT INTO project_files (project_id, path, content) VALUES (?, 'main.dart', ?)")->execute([$id, RTL_RADAR_MAIN_DART]);
+    }
+    $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . RTL_RADAR_PROJECT_V39_MIGRATION . "', '1')");
+}
+
+const RTL_RADAR_SUBTITLE_V40_MIGRATION = 'migration_rtl_radar_subtitle_v40';
+
+/** RTL Radar shows "Flutter package" / «پکیج فلاتر» under its name, in the same style as Amountly. */
+function run_rtl_radar_subtitle_v40_migration(PDO $pdo): void {
+    if ($pdo->query("SELECT 1 FROM profile WHERE k = '" . RTL_RADAR_SUBTITLE_V40_MIGRATION . "'")->fetchColumn()) {
+        return;
+    }
+    $pdo->prepare("UPDATE projects SET subtitle = ?, subtitle_fa = ? WHERE LOWER(TRIM(title)) = 'rtl radar'")->execute(['Flutter package', 'پکیج فلاتر']);
+    $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . RTL_RADAR_SUBTITLE_V40_MIGRATION . "', '1')");
+}
