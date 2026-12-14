@@ -482,10 +482,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach (array_keys(SECTION_SWITCHES) as $switch) {
                     $pdo->prepare('INSERT OR REPLACE INTO profile (k, v) VALUES (?, ?)')->execute([$switch, isset($_POST[$switch]) ? '1' : '0']);
                 }
-                if ($cv = save_upload('file_cv', 'pdf')) {
-                    $old = $pdo->query("SELECT v FROM profile WHERE k = 'cv'")->fetchColumn();
-                    remove_upload($old ?: null);
-                    $pdo->prepare("INSERT OR REPLACE INTO profile (k, v) VALUES ('cv', ?)")->execute([$cv]);
+                // Two resumes, Persian and English: a new upload replaces that language's PDF on the site's CV buttons
+                foreach (['cv_fa', 'cv_en'] as $cvKey) {
+                    if ($cv = save_upload('file_' . $cvKey, 'pdf')) {
+                        $old = $pdo->query("SELECT v FROM profile WHERE k = '$cvKey'")->fetchColumn();
+                        $pdo->prepare("INSERT OR REPLACE INTO profile (k, v) VALUES (?, ?)")->execute([$cvKey, $cv]);
+                        if ($old && !upload_in_use($pdo, $old)) {
+                            remove_upload($old);
+                        }
+                    }
                 }
                 if ($photo = save_file_upload('file_photo', ['png', 'webp'])) {
                     $old = $pdo->query("SELECT v FROM profile WHERE k = 'hero_photo'")->fetchColumn();
@@ -1309,9 +1314,11 @@ if ($loggedIn) {
           <label class="check"><input type="checkbox" name="<?= $switch ?>" <?= ($profile[$switch] ?? '1') !== '0' ? 'checked' : '' ?>> <?= e(t('section.' . $switch)) ?></label>
         <?php endforeach; ?>
       </fieldset>
-      <label for="cv"><?= e(t('profile.cv')) ?></label>
-      <input id="cv" type="file" name="file_cv" accept="application/pdf,.pdf">
-      <p class="muted"><?= e(t('profile.current_cv')) ?> <?= !empty($profile['cv']) ? '<a href="../' . e($profile['cv']) . '" target="_blank">' . e(t('common.open')) . '</a>' : e(t('common.none')) ?></p>
+      <?php foreach (['cv_fa' => 'profile.cv_fa', 'cv_en' => 'profile.cv_en'] as $cvKey => $cvLabel): $cvPath = cv_path($profile, substr($cvKey, 3)); ?>
+      <label for="<?= $cvKey ?>"><?= e(t($cvLabel)) ?></label>
+      <input id="<?= $cvKey ?>" class="cv-input" type="file" name="file_<?= $cvKey ?>" accept="application/pdf,.pdf">
+      <p class="muted"><?= e(t('profile.current_cv')) ?> <a href="../<?= e($cvPath) ?>" target="_blank"><?= e(t('common.open')) ?></a></p>
+      <?php endforeach; ?>
       <label for="photo"><?= e(t('profile.photo')) ?></label>
       <input id="photo" type="file" name="file_photo" accept="image/png,image/webp,.png,.webp">
       <p class="muted"><?= e(t('profile.current_photo')) ?> <?= !empty($profile['hero_photo']) ? '<a href="../' . e($profile['hero_photo']) . '" target="_blank">' . e(t('common.open')) . '</a>' : e(t('common.built_in')) ?></p>
@@ -1450,11 +1457,10 @@ if ($loggedIn) {
           img.src = URL.createObjectURL(f); img.hidden = false;
           file.textContent = f.name + ' · ' + Math.round(f.size / 1024) + ' ' + ADMIN_T.kb + ' (' + ADMIN_T.photo + ')';
         });
-        const cv = document.getElementById('cv');
-        if (cv) cv.addEventListener('change', () => {
+        document.querySelectorAll('.cv-input').forEach((cv) => cv.addEventListener('change', () => {
           const f = cv.files[0];
           file.textContent = f ? ADMIN_T.cv + ' ' + f.name + ' · ' + Math.round(f.size / 1024) + ' ' + ADMIN_T.kb : '';
-        });
+        }));
       })();
     </script>
   <?php elseif ($tab === 'info'): ?>
