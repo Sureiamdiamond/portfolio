@@ -277,6 +277,13 @@ function cv_path(array $profile, string $lang): string {
     return $path !== '' && is_file(__DIR__ . '/' . $path) ? $path : 'assets/cv/resume-' . $lang . '.pdf';
 }
 
+/** The resume link for the CV buttons: the file's change time is added, so a browser never keeps showing an older copy. */
+function cv_url(array $profile, string $lang): string {
+    $path = cv_path($profile, $lang);
+    $time = @filemtime(__DIR__ . '/' . $path);
+    return $time ? $path . '?v=' . $time : $path;
+}
+
 /** Whether any row still points at this upload, so it is not deleted while in use. */
 function upload_in_use(PDO $pdo, string $path): bool {
     $sql = "SELECT 1 FROM files WHERE path = :p OR preview = :p

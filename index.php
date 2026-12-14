@@ -109,8 +109,8 @@ function render_pane(string $lang, array $shared): array {
         <div class="cv-hero">
           <button type="button" class="btn btn-primary cv-hero-btn" aria-expanded="false"><?= e(t('download_cv', $lang)) ?></button>
           <div class="cv-hero-choices" hidden>
-            <a class="btn btn-outline" href="<?= e(cv_path($profile, 'fa')) ?>" download="Parsa-Banitaba-Resume-fa.pdf" hreflang="fa">فارسی</a>
-            <a class="btn btn-outline" href="<?= e(cv_path($profile, 'en')) ?>" download="Parsa-Banitaba-Resume-en.pdf" hreflang="en">English</a>
+            <a class="btn btn-outline" href="<?= e(cv_url($profile, 'fa')) ?>" download="Parsa-Banitaba-Resume-fa.pdf" hreflang="fa">فارسی</a>
+            <a class="btn btn-outline" href="<?= e(cv_url($profile, 'en')) ?>" download="Parsa-Banitaba-Resume-en.pdf" hreflang="en">English</a>
           </div>
         </div>
         <?php if (!empty($profile['email'])): ?><a class="btn btn-outline" href="mailto:<?= e($profile['email']) ?>"><?= e(t('email_me', $lang)) ?></a><?php endif; ?>
@@ -415,8 +415,8 @@ guest@parsa:~$ <span class="bin-caret">▌</span></pre>
 
 <div class="cv-dock">
   <div class="cv-choices" id="cv-choices" hidden>
-    <a class="btn btn-outline" href="<?= e(cv_path($profile, 'fa')) ?>" download="Parsa-Banitaba-Resume-fa.pdf" hreflang="fa">فارسی</a>
-    <a class="btn btn-outline" href="<?= e(cv_path($profile, 'en')) ?>" download="Parsa-Banitaba-Resume-en.pdf" hreflang="en">English</a>
+    <a class="btn btn-outline" href="<?= e(cv_url($profile, 'fa')) ?>" download="Parsa-Banitaba-Resume-fa.pdf" hreflang="fa">فارسی</a>
+    <a class="btn btn-outline" href="<?= e(cv_url($profile, 'en')) ?>" download="Parsa-Banitaba-Resume-en.pdf" hreflang="en">English</a>
   </div>
   <button type="button" class="btn btn-primary cv-fab" aria-expanded="false" aria-controls="cv-choices"><?= e(t('download_cv', $lang)) ?></button>
 </div>
