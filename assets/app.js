@@ -314,11 +314,11 @@ function initPane(scope, sfx) {
   });
 })();
 
-// Binary mode has no real CV: the CV buttons download a binary PDF with the contact details instead
+// Binary mode: the chooser labels are encoded as 0/1, so the CV buttons download the English resume directly
 function downloadBinaryCv() {
   const link = document.createElement('a');
-  link.href = 'assets/cv/binary-cv.pdf';
-  link.download = 'binary-cv.pdf';
+  link.href = 'assets/cv/resume-en.pdf';
+  link.download = 'Parsa-Banitaba-Resume-en.pdf';
   document.body.appendChild(link);
   link.click();
   link.remove();
