@@ -166,6 +166,7 @@ function db(): PDO {
     run_resumes_v38_migration($pdo);
     run_rtl_radar_project_v39_migration($pdo);
     run_rtl_radar_subtitle_v40_migration($pdo);
+    run_resumes_v41_migration($pdo);
     return $pdo;
 }
 
@@ -279,11 +280,15 @@ function cv_path(array $profile, string $lang): string {
     return $path !== '' && is_file(__DIR__ . '/' . $path) ? $path : 'assets/cv/resume-' . $lang . '.pdf';
 }
 
-/** The resume link for the CV buttons: the file's change time is added, so a browser never keeps showing an older copy. */
+/** The resume link for the CV buttons: a short hash of the file's content is added, so a new PDF always gets a new link and a browser never keeps showing an older copy. */
 function cv_url(array $profile, string $lang): string {
+    static $versions = [];
     $path = cv_path($profile, $lang);
-    $time = @filemtime(__DIR__ . '/' . $path);
-    return $time ? $path . '?v=' . $time : $path;
+    if (!array_key_exists($path, $versions)) {
+        $hash = @md5_file(__DIR__ . '/' . $path);
+        $versions[$path] = $hash ? substr($hash, 0, 10) : '';
+    }
+    return $versions[$path] !== '' ? $path . '?v=' . $versions[$path] : $path;
 }
 
 /** Whether any row still points at this upload, so it is not deleted while in use. */
