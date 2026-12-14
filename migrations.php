@@ -2469,3 +2469,24 @@ function run_amountly_subtitle_v37_migration(PDO $pdo): void {
     $pdo->prepare("UPDATE projects SET subtitle = ?, subtitle_fa = ? WHERE LOWER(TRIM(title)) = 'amountly'")->execute(['Flutter package', 'پکیج فلاتر']);
     $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . AMOUNTLY_SUBTITLE_V37_MIGRATION . "', '1')");
 }
+
+const RESUMES_V38_MIGRATION = 'migration_resumes_v38';
+
+/** The site's resumes are the two PDFs in assets/cv (Persian and English). The old single admin CV upload is dropped, with its Files entry and file. */
+function run_resumes_v38_migration(PDO $pdo): void {
+    if ($pdo->query("SELECT 1 FROM profile WHERE k = '" . RESUMES_V38_MIGRATION . "'")->fetchColumn()) {
+        return;
+    }
+    $old = (string) $pdo->query("SELECT v FROM profile WHERE k = 'cv'")->fetchColumn();
+    $pdo->beginTransaction();
+    $pdo->exec("DELETE FROM profile WHERE k IN ('cv', 'cv_fa', 'cv_en')");
+    $pdo->exec("INSERT INTO profile (k, v) VALUES ('cv_fa', 'assets/cv/resume-fa.pdf'), ('cv_en', 'assets/cv/resume-en.pdf')");
+    if ($old !== '') {
+        $pdo->prepare('DELETE FROM files WHERE path = ?')->execute([$old]);
+    }
+    $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . RESUMES_V38_MIGRATION . "', '1')");
+    $pdo->commit();
+    if ($old !== '' && !upload_in_use($pdo, $old)) {
+        remove_upload($old);
+    }
+}

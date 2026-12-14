@@ -163,6 +163,7 @@ function db(): PDO {
     run_surname_zwnj_v35_migration($pdo);
     run_amountly_project_v36_migration($pdo);
     run_amountly_subtitle_v37_migration($pdo);
+    run_resumes_v38_migration($pdo);
     return $pdo;
 }
 
@@ -268,6 +269,19 @@ function save_file_upload(string $field, ?array $onlyExts = null): ?array {
         throw new RuntimeException(t('err.save_upload'));
     }
     return ['path' => 'uploads/' . $stored, 'ext' => $ext, 'size' => (int) $f['size'], 'name' => clean_name($f['name'])];
+}
+
+/** The resume PDF for 'fa' or 'en': the one uploaded in /admin, or the file shipped in assets/cv. */
+function cv_path(array $profile, string $lang): string {
+    $path = (string) ($profile['cv_' . $lang] ?? '');
+    return $path !== '' && is_file(__DIR__ . '/' . $path) ? $path : 'assets/cv/resume-' . $lang . '.pdf';
+}
+
+/** The resume link for the CV buttons: the file's change time is added, so a browser never keeps showing an older copy. */
+function cv_url(array $profile, string $lang): string {
+    $path = cv_path($profile, $lang);
+    $time = @filemtime(__DIR__ . '/' . $path);
+    return $time ? $path . '?v=' . $time : $path;
 }
 
 /** Whether any row still points at this upload, so it is not deleted while in use. */
