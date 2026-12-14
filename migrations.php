@@ -2567,3 +2567,28 @@ function run_rtl_radar_subtitle_v40_migration(PDO $pdo): void {
     $pdo->prepare("UPDATE projects SET subtitle = ?, subtitle_fa = ? WHERE LOWER(TRIM(title)) = 'rtl radar'")->execute(['Flutter package', 'پکیج فلاتر']);
     $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . RTL_RADAR_SUBTITLE_V40_MIGRATION . "', '1')");
 }
+
+const RESUMES_V41_MIGRATION = 'migration_resumes_v41';
+
+/** The resumes were replaced in assets/cv (2026-12-14). The CV buttons point at those two files again, so an older PDF uploaded in /admin does not hide them. */
+function run_resumes_v41_migration(PDO $pdo): void {
+    if ($pdo->query("SELECT 1 FROM profile WHERE k = '" . RESUMES_V41_MIGRATION . "'")->fetchColumn()) {
+        return;
+    }
+    $old = [];
+    foreach (['cv_fa', 'cv_en'] as $key) {
+        $v = (string) $pdo->query("SELECT v FROM profile WHERE k = '$key'")->fetchColumn();
+        if ($v !== '' && strpos($v, 'uploads/') === 0) {
+            $old[] = $v;
+        }
+    }
+    $pdo->beginTransaction();
+    $pdo->exec("INSERT OR REPLACE INTO profile (k, v) VALUES ('cv_fa', 'assets/cv/resume-fa.pdf'), ('cv_en', 'assets/cv/resume-en.pdf')");
+    $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . RESUMES_V41_MIGRATION . "', '1')");
+    $pdo->commit();
+    foreach ($old as $path) {
+        if (!upload_in_use($pdo, $path)) {
+            remove_upload($path);
+        }
+    }
+}
