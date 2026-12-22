@@ -46,11 +46,29 @@
       pill.className = 'g-navpill';
       nav.prepend(pill);
       var current = null;
+      var at = null, settle = 0;
       function place(a) {
-        if (!a || !a.offsetParent) { pill.classList.remove('on'); return; }
-        pill.style.width = a.offsetWidth + 'px';
-        pill.style.transform = 'translateX(' + a.offsetLeft + 'px)';
+        if (!a || !a.offsetParent) { pill.classList.remove('on'); at = null; return; }
+        if (a === at) return;
+        var x = a.offsetLeft, w = a.offsetWidth;
+        clearTimeout(settle);
+        if (at && pill.classList.contains('on') && !reduce) {
+          // Liquid travel: stretch over both links first, then let the drop settle on the new one
+          var x0 = Math.min(x, at.offsetLeft), x1 = Math.max(x + w, at.offsetLeft + at.offsetWidth);
+          pill.classList.add('g-stretch');
+          pill.style.width = (x1 - x0) + 'px';
+          pill.style.transform = 'translateX(' + x0 + 'px)';
+          settle = setTimeout(function () {
+            pill.classList.remove('g-stretch');
+            pill.style.width = w + 'px';
+            pill.style.transform = 'translateX(' + x + 'px)';
+          }, 170);
+        } else {
+          pill.style.width = w + 'px';
+          pill.style.transform = 'translateX(' + x + 'px)';
+        }
         pill.classList.add('on');
+        at = a;
       }
       function setActive(a) { links.forEach(function (l) { l.classList.toggle('g-active', l === a); }); current = a; place(a); }
       links.forEach(function (a) {
@@ -66,18 +84,82 @@
         }, { rootMargin: '-45% 0px -50% 0px' });
         links.forEach(function (a) { io.observe(document.getElementById(a.getAttribute('href').slice(1))); });
       }
-      addEventListener('resize', function () { place(current); });
+      addEventListener('resize', function () { at = null; place(current); });
     });
 
-    // Pointer light on cards (mouse only)
+    // Pointer light: the rim and the spot follow the mouse; cards lean a little toward it
     if (finePointer && !reduce) {
+      var lit = null;
       document.addEventListener('pointermove', function (e) {
-        var c = e.target.closest && e.target.closest('.card, .media-card, .tl-card, .row');
+        var c = e.target.closest && e.target.closest('.card, .media-card, .tl-card, .row, .topbar, .btn-outline, .tool, .skill, .cc');
+        if (lit && lit !== c) { lit.style.removeProperty('--rx'); lit.style.removeProperty('--ry'); }
+        lit = c;
         if (!c) return;
         var r = c.getBoundingClientRect();
-        c.style.setProperty('--mx', (e.clientX - r.left) + 'px');
-        c.style.setProperty('--my', (e.clientY - r.top) + 'px');
+        var px = e.clientX - r.left, py = e.clientY - r.top;
+        c.style.setProperty('--mx', px + 'px');
+        c.style.setProperty('--my', py + 'px');
+        if (c.matches('.card, .media-card, .tl-card') && r.width < 700) {
+          c.style.setProperty('--ry', ((px / r.width - .5) * 5).toFixed(2) + 'deg');
+          c.style.setProperty('--rx', ((.5 - py / r.height) * 5).toFixed(2) + 'deg');
+        }
       }, { passive: true });
+      document.addEventListener('pointerleave', function () { if (lit) { lit.style.removeProperty('--rx'); lit.style.removeProperty('--ry'); lit = null; } });
+    }
+
+    // Jelly release: after a press, the glass wobbles back into shape
+    if (!reduce) {
+      document.addEventListener('pointerup', function (e) {
+        var t = e.target.closest && e.target.closest('.btn, .tool, .view-switch button, .skill-head, .cc, .to-top, .cv-fab, .pcard-menu-btn');
+        if (!t) return;
+        t.classList.remove('g-wobble'); void t.offsetWidth; t.classList.add('g-wobble');
+        t.addEventListener('animationend', function () { t.classList.remove('g-wobble'); }, { once: true });
+      });
+    }
+
+    // Normal / IDE switch: a dark drop slides under the chosen button
+    document.querySelectorAll('.view-switch').forEach(function (sw) {
+      var drop = document.createElement('span');
+      drop.className = 'g-vdrop';
+      sw.prepend(drop);
+      sw.classList.add('g-has-drop');
+      function sync() {
+        var on = sw.querySelector('button.on');
+        if (!on || !on.offsetParent) return;
+        drop.style.width = on.offsetWidth + 'px';
+        drop.style.transform = 'translateX(' + on.offsetLeft + 'px)';
+      }
+      new MutationObserver(sync).observe(sw, { subtree: true, attributes: true, attributeFilter: ['class'] });
+      addEventListener('resize', sync);
+      sync();
+      document.addEventListener('visibilitychange', sync);
+      new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+    });
+
+    // Top bar: smaller while scrolling down, full size again when scrolling up or near the top
+    var lastY = scrollY, compact = false;
+    addEventListener('scroll', function () {
+      var y = scrollY, d = y - lastY;
+      if (Math.abs(d) < 6) return;
+      var want = d > 0 && y > 160;
+      if (want !== compact) {
+        compact = want;
+        document.querySelectorAll('.topbar').forEach(function (t) { t.classList.toggle('g-compact', compact); });
+      }
+      lastY = y;
+    }, { passive: true });
+
+    // Once a section's cards have arrived, they drop the entrance delay so hover and tilt respond at once
+    if ('MutationObserver' in window) {
+      var mo = new MutationObserver(function (list) {
+        list.forEach(function (m) {
+          var sec = m.target;
+          if (!sec.classList.contains('in') || sec.dataset.gDone) return;
+          sec.dataset.gDone = '1';
+          setTimeout(function () { sec.querySelectorAll('.g-stagger').forEach(function (el) { el.classList.remove('g-stagger'); }); }, 1800);
+        });
+      });
+      document.querySelectorAll('.reveal').forEach(function (sec) { mo.observe(sec, { attributes: true, attributeFilter: ['class'] }); });
     }
   });
 })();
