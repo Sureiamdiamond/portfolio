@@ -2592,3 +2592,19 @@ function run_resumes_v41_migration(PDO $pdo): void {
         }
     }
 }
+
+const RTL_RADAR_TEXT_V42_MIGRATION = 'migration_rtl_radar_text_v42';
+
+/** RTL Radar 0.3.0: the card says 10 rules and mentions the automatic fixer. A text that was changed in /admin is left alone. */
+function run_rtl_radar_text_v42_migration(PDO $pdo): void {
+    if ($pdo->query("SELECT 1 FROM profile WHERE k = '" . RTL_RADAR_TEXT_V42_MIGRATION . "'")->fetchColumn()) {
+        return;
+    }
+    $pdo->prepare("UPDATE projects SET summary = ? WHERE LOWER(TRIM(title)) = 'rtl radar' AND summary LIKE '%It ships 8 rules%'")->execute([
+        "RTL Radar finds right-to-left layout bugs in Flutter apps and fixes most of them in the code. It is an open-source package, published on pub.dev. Wrap your app in one widget and, in debug mode, every RTL problem gets a numbered badge on the live screen; tap it to see the problem, the exact file and line of the widget, and a copyable fix. One command, dart run rtl_radar:fix, shows the changes first and then, with --apply, rewrites left/right code to its start/end version. It ships 10 rules (non-directional insets, alignment, borders and Positioned, TextAlign, icons that do not mirror, bidi text, hard-coded directions, horizontal offsets), a Flip button that previews the selected widget or the whole app in the other direction, a controller to drive it from code, and a scanner for widget tests and CI with JSON and Markdown reports. The bidi analyzer and the fixers are pure Dart. It has a live phone-sized demo on GitHub Pages.",
+    ]);
+    $pdo->prepare("UPDATE projects SET summary_fa = ? WHERE LOWER(TRIM(title)) = 'rtl radar' AND summary_fa LIKE '%این پکیج ۸ قاعده دارد%'")->execute([
+        "RTL Radar خطاهای چیدمان راست‌به‌چپ را در اپ‌های Flutter پیدا می‌کند و بیشترشان را در خود کد درست می‌کند. یک پکیج متن‌باز است که روی pub.dev منتشر شده. کل اپ را داخل یک ویجت قرار می‌دهید و در حالت دیباگ، هر مشکل RTL روی صفحهٔ زنده یک نشان شماره‌دار می‌گیرد؛ با لمس آن، مشکل، فایل و خط دقیق ویجت و یک راه‌حل قابل کپی را می‌بینید. دستور dart run rtl_radar:fix اول تغییرها را نشان می‌دهد و با تأیید شما کد left/right را به معادل start/end آن تبدیل می‌کند. این پکیج ۱۰ قاعده دارد (فاصله‌های غیرجهت‌دار، تراز، حاشیه‌ها و Positioned، TextAlign، آیکون‌هایی که آینه نمی‌شوند، متن دوطرفه، جهت‌های ثابت در کد و جابه‌جایی‌های افقی)، دکمهٔ Flip که ویجت انتخاب‌شده یا کل اپ را در جهت مقابل نشان می‌دهد، یک کنترلر برای کار با آن از داخل کد، و یک اسکنر برای تست‌های ویجت و CI با گزارش JSON و Markdown. تحلیلگر متن دوطرفه و اصلاح‌گرها با Dart خالص نوشته شده‌اند. نسخهٔ نمایشی زندهٔ آن با اندازهٔ صفحهٔ موبایل روی GitHub Pages قرار دارد.",
+    ]);
+    $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . RTL_RADAR_TEXT_V42_MIGRATION . "', '1')");
+}
