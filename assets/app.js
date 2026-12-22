@@ -965,7 +965,8 @@ document.querySelectorAll('.pane').forEach((pane) => initPane(pane, pane.dataset
     if (lang !== 'bin') {
       try { document.cookie = 'lang=' + lang + '; path=/; max-age=31536000; samesite=lax'; } catch (e) { /* cookies blocked: the choice applies to this page */ }
     }
-    try { history.replaceState(null, '', lang === 'bin' ? location.pathname : '?lang=' + lang + location.hash); } catch (e) { /* history blocked: the URL keeps its old language */ }
+    // Persian lives at the bare address and English at ?lang=en, the same addresses search engines know
+    try { history.replaceState(null, '', lang === 'bin' ? location.pathname : lang === 'fa' ? location.pathname + location.hash : '?lang=' + lang + location.hash); } catch (e) { /* history blocked: the URL keeps its old language */ }
     document.querySelectorAll('[data-lang-choice]').forEach((a) => {
       if (a.dataset.langChoice === lang) a.setAttribute('aria-current', 'true');
       else a.removeAttribute('aria-current');
