@@ -1,0 +1,76 @@
+name: SSL certificate check
+
+# The host renews the certificate by itself (cPanel AutoSSL, about 29 days before it expires).
+# This job only watches: if the live certificate has too few days left, is broken, or cannot be read,
+# it opens an issue assigned to the repository owner, and closes it once the certificate is fine again.
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+    inputs:
+      min_days:
+        description: Warn when fewer days than this are left
+        default: '21'
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ssl-check
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Read the live certificate
+        id: cert
+        env:
+          MIN_DAYS: ${{ inputs.min_days || '21' }}
+        run: |
+          ok=true
+          report=""
+          for host in parsabanitaba.ir www.parsabanitaba.ir; do
+            line=""
+            for try in 1 2 3 4; do
+              # -verify_return_error makes an expired, untrusted or wrong-name certificate fail
+              if out=$(timeout 30 openssl s_client -connect parsabanitaba.ir:443 -servername "$host" -verify_hostname "$host" -verify_return_error </dev/null 2>&1); then
+                end=$(openssl x509 -noout -enddate <<<"$out" | cut -d= -f2)
+                days=$(( ($(date -d "$end" +%s) - $(date +%s)) / 86400 ))
+                line="$host: $days days left (until $end)"
+                [ "$days" -ge "$MIN_DAYS" ] || ok=false
+                break
+              fi
+              sleep 60
+            done
+            if [ -z "$line" ]; then
+              ok=false
+              reason=$(grep -m1 -E 'verify error|errno|refused|timed out' <<<"$out" || true)
+              line="$host: no valid certificate could be read. ${reason:-No answer from the server.}"
+            fi
+            echo "$line"
+            report+="- $line"$'\n'
+          done
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+          { echo 'report<<REPORT_END'; printf '%s' "$report"; echo 'REPORT_END'; } >> "$GITHUB_OUTPUT"
+          printf '%s' "$report" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or close the warning issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          OK: ${{ steps.cert.outputs.ok }}
+          REPORT: ${{ steps.cert.outputs.report }}
+        run: |
+          title='SSL certificate of parsabanitaba.ir needs attention'
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
+          if [ "$OK" = true ]; then
+            [ -z "$number" ] || gh issue close "$number" --comment "The certificate is fine again."$'\n\n'"$REPORT"
+          elif [ -z "$number" ]; then
+            body="The daily check found a problem:"$'\n\n'"$REPORT"$'\n'"The host should have renewed the certificate by itself. Open cPanel > SSL/TLS Certificates > Status, or order a new free certificate in Parspack and install it."
+            gh issue create --title "$title" --assignee "$OWNER" --body "$body"
+          fi
+          [ "$OK" = true ]
