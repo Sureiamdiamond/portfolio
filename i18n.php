@@ -137,6 +137,7 @@ function current_lang(): string {
             setcookie('lang', $requested, [
                 'expires' => time() + 31536000,
                 'path' => '/',
+                'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
                 'samesite' => 'Lax',
             ]);
         }

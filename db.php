@@ -318,6 +318,15 @@ function clean_link(string $url): string {
     return $url;
 }
 
+/** A link that is safe to put in href: web, mail and phone addresses and paths on this site. Anything with another scheme (javascript:, data:, vbscript:) gives an empty string. */
+function safe_href(string $url): string {
+    $url = clean_link($url);
+    if (preg_match('#^([a-z][a-z0-9+.-]*):#i', $url, $m) && !in_array(strtolower($m[1]), ['http', 'https', 'mailto', 'tel'], true)) {
+        return '';
+    }
+    return $url;
+}
+
 /** Every external link a project card offers, as [label, url]: the fixed links first, then the extra links (a JSON list of {label, label_fa, url}) from the admin. One entry means a direct link; more open a small list. */
 function project_options(array $p, string $lang): array {
     // Store links are recognised by their host, so a store address filed under any field is labelled as that store.
