@@ -1,0 +1,164 @@
+/* Glass UI preview. Loaded only when the page is opened with ?ui=glass (index.php adds html.ui-glass).
+   Everything here is scoped to html.ui-glass, so visitors without the flag see the current design unchanged.
+   Calm palette: the brand blue stays the only strong colour; the background gets soft, slow light. */
+
+html.ui-glass {
+  --g-fill: rgba(255, 255, 255, .55);
+  --g-fill-strong: rgba(255, 255, 255, .72);
+  --g-edge: rgba(255, 255, 255, .75);
+  --g-line: rgba(15, 23, 42, .08);
+  --g-shadow: 0 1px 1px rgba(15, 23, 42, .04), 0 10px 30px -12px rgba(15, 35, 90, .18);
+  --g-shadow-hover: 0 2px 4px rgba(15, 23, 42, .05), 0 22px 48px -18px rgba(0, 60, 200, .30);
+  --g-blur: 18px;
+  --g-spring: cubic-bezier(.2, .9, .25, 1.15);
+  --g-smooth: cubic-bezier(.16, 1, .3, 1);
+  --g-blob-1: rgba(0, 82, 255, .22);
+  --g-blob-2: rgba(77, 124, 255, .20);
+  --g-blob-3: rgba(56, 189, 248, .24);
+  --g-blob-4: rgba(139, 92, 246, .14);
+  --bg: #F4F6FB;
+}
+@media (prefers-color-scheme: dark) {
+  html.ui-glass:not([data-theme="light"]) {
+    --g-fill: rgba(22, 32, 56, .50); --g-fill-strong: rgba(22, 32, 56, .72); --g-edge: rgba(255, 255, 255, .10); --g-line: rgba(255, 255, 255, .08);
+    --g-shadow: 0 1px 1px rgba(0, 0, 0, .3), 0 14px 34px -14px rgba(0, 0, 0, .6);
+    --g-shadow-hover: 0 2px 4px rgba(0, 0, 0, .3), 0 24px 56px -18px rgba(40, 90, 255, .35);
+    --g-blob-1: rgba(0, 82, 255, .28); --g-blob-2: rgba(77, 124, 255, .18); --g-blob-3: rgba(14, 165, 233, .12); --g-blob-4: rgba(139, 92, 246, .14);
+    --bg: #070C18;
+  }
+}
+html.ui-glass[data-theme="dark"] {
+  --g-fill: rgba(22, 32, 56, .50); --g-fill-strong: rgba(22, 32, 56, .72); --g-edge: rgba(255, 255, 255, .10); --g-line: rgba(255, 255, 255, .08);
+  --g-shadow: 0 1px 1px rgba(0, 0, 0, .3), 0 14px 34px -14px rgba(0, 0, 0, .6);
+  --g-shadow-hover: 0 2px 4px rgba(0, 0, 0, .3), 0 24px 56px -18px rgba(40, 90, 255, .35);
+  --g-blob-1: rgba(0, 82, 255, .28); --g-blob-2: rgba(77, 124, 255, .18); --g-blob-3: rgba(14, 165, 233, .12); --g-blob-4: rgba(139, 92, 246, .14);
+  --bg: #070C18;
+}
+
+/* 1. Ambient light: four soft blobs behind everything, drifting very slowly. Fixed, so they cost nothing on scroll. */
+html.ui-glass body { background: transparent; }
+.g-ambient { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+html:not(.ui-glass) .g-ambient { display: none; }
+.g-ambient i { position: absolute; border-radius: 50%; filter: blur(70px); will-change: transform; }
+.g-ambient i:nth-child(1) { width: 46vmax; height: 46vmax; top: -14vmax; inset-inline-end: -10vmax; background: var(--g-blob-1); animation: g-drift-a 28s ease-in-out infinite alternate; }
+.g-ambient i:nth-child(2) { width: 38vmax; height: 38vmax; top: 30vh; inset-inline-start: -14vmax; background: var(--g-blob-2); animation: g-drift-b 34s ease-in-out infinite alternate; }
+.g-ambient i:nth-child(3) { width: 30vmax; height: 30vmax; bottom: -10vmax; inset-inline-end: 12vw; background: var(--g-blob-3); animation: g-drift-c 40s ease-in-out infinite alternate; }
+.g-ambient i:nth-child(4) { width: 24vmax; height: 24vmax; top: 12vh; left: 38vw; background: var(--g-blob-4); animation: g-drift-a 46s ease-in-out -12s infinite alternate-reverse; }
+/* A faint grain keeps the gradients from banding and gives the glass something to blur */
+.g-ambient::after {
+  content: ""; position: absolute; inset: 0; opacity: .05; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+@keyframes g-drift-a { to { transform: translate3d(-6vw, 8vh, 0) scale(1.12); } }
+@keyframes g-drift-b { to { transform: translate3d(8vw, -6vh, 0) scale(.92); } }
+@keyframes g-drift-c { to { transform: translate3d(-4vw, -10vh, 0) scale(1.08); } }
+
+/* 2. Scroll progress: a thin brand line on top of the page */
+.g-progress { position: fixed; inset-inline: 0; top: 0; z-index: 60; height: 3px; transform-origin: 0 50%; transform: scaleX(var(--g-p, 0)); background: var(--gradient); pointer-events: none; }
+html[dir="rtl"] .g-progress { transform-origin: 100% 50%; }
+html:not(.ui-glass) .g-progress { display: none; }
+
+/* 3. Top bar: a floating glass capsule instead of a full-width strip */
+html.ui-glass .topbar { top: 10px; margin: 10px auto 0; max-width: 1160px; width: calc(100% - 24px); border: 1px solid var(--g-edge); border-radius: 20px; background: var(--g-fill); box-shadow: var(--g-shadow), inset 0 1px 0 var(--g-edge); backdrop-filter: blur(var(--g-blur)) saturate(180%); -webkit-backdrop-filter: blur(var(--g-blur)) saturate(180%); transition: box-shadow .4s var(--g-smooth), background-color .4s var(--g-smooth); }
+html.ui-glass .topbar.g-scrolled { background: var(--g-fill-strong); box-shadow: var(--g-shadow-hover), inset 0 1px 0 var(--g-edge); }
+html.ui-glass .topbar-inner { min-height: 58px; padding: 0 12px; }
+html.ui-glass .nav-links { position: relative; }
+html.ui-glass .nav-links a { position: relative; z-index: 1; transition: color .3s var(--g-smooth); }
+html.ui-glass .nav-links a:hover { background: transparent; }
+html.ui-glass .nav-links a.g-active { color: var(--accent); }
+/* The sliding pill under the current section's link (positioned by glass.js) */
+.g-navpill { position: absolute; z-index: 0; top: 50%; height: 38px; margin-top: -19px; left: 0; width: 0; border-radius: 12px; opacity: 0; background: color-mix(in srgb, var(--accent) 11%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent); transition: transform .5s var(--g-spring), width .5s var(--g-spring), opacity .3s ease; pointer-events: none; }
+.g-navpill.on { opacity: 1; }
+
+/* 4. Every surface becomes frosted glass with a lit top edge */
+html.ui-glass :is(.card, .node, .row, .media-card, .slide, .tl-card, .skill, .view-switch, .pill, .chip, .tool, .btn-outline, .cv-hero-choices, .pcard-menu-list, .skill-panel) {
+  background: var(--g-fill);
+  border: 1px solid var(--g-edge);
+  box-shadow: var(--g-shadow), inset 0 1px 0 var(--g-edge);
+  backdrop-filter: blur(var(--g-blur)) saturate(170%);
+  -webkit-backdrop-filter: blur(var(--g-blur)) saturate(170%);
+}
+html.ui-glass :is(.cv-hero-choices, .pcard-menu-list, .skill-panel) { background: var(--g-fill-strong); }
+html.ui-glass .card, html.ui-glass .media-card, html.ui-glass .tl-card, html.ui-glass .row { border-radius: 22px; }
+html.ui-glass .block { border-top-color: transparent; position: relative; }
+/* A soft gradient hairline between sections instead of a hard border */
+html.ui-glass .block::before { content: ""; position: absolute; top: 0; inset-inline: 10%; height: 1px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 30%, transparent), transparent); }
+html.ui-glass .block:first-of-type::before { display: none; }
+html.ui-glass .pcard-tags li { background: color-mix(in srgb, var(--accent) 6%, transparent); border-color: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+/* Pointer light: a specular spot follows the cursor across a card (glass.js sets --mx/--my) */
+html.ui-glass :is(.card, .media-card, .tl-card, .row, .skill:not(.skill-parent), .skill-head) { position: relative; isolation: isolate; }
+html.ui-glass :is(.card, .media-card, .tl-card, .row)::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .4s ease;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%), color-mix(in srgb, var(--accent) 14%, transparent), transparent 55%);
+}
+html.ui-glass :is(.card, .media-card, .tl-card, .row):hover::after { opacity: 1; }
+
+/* 5. Smoother motion: springy lifts, no jumps */
+html.ui-glass :is(.card, .media-card, .tl-card, .row, .skill, .edu-item) { transition: transform .55s var(--g-smooth), box-shadow .55s var(--g-smooth), border-color .3s ease, background-color .3s ease; }
+html.ui-glass :is(.card, .media-card, .tl-card, .row):hover { transform: translateY(-5px); box-shadow: var(--g-shadow-hover), inset 0 1px 0 var(--g-edge); border-color: color-mix(in srgb, var(--accent) 30%, var(--g-edge)); }
+html.ui-glass .skill:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 35%, var(--g-edge)); }
+html.ui-glass .media-card .media-cover { transition: transform .8s var(--g-smooth); }
+html.ui-glass .media-card:hover .media-cover { transform: scale(1.04); }
+html.ui-glass .btn { transition: transform .45s var(--g-spring), box-shadow .45s var(--g-smooth), filter .3s ease; }
+html.ui-glass .btn:hover { transform: translateY(-2px); }
+html.ui-glass .btn:active { transform: scale(.97); transition-duration: .12s; }
+html.ui-glass .btn-primary { box-shadow: 0 12px 28px -10px rgba(0, 82, 255, .55), inset 0 1px 0 rgba(255, 255, 255, .35); position: relative; overflow: hidden; }
+/* A light sweep crosses the primary button on hover */
+html.ui-glass .btn-primary::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, .35) 50%, transparent 70%); transform: translateX(-120%); transition: transform .9s var(--g-smooth); pointer-events: none; }
+html.ui-glass .btn-primary:hover::after { transform: translateX(120%); }
+
+/* Sections arrive softer: fade, rise and un-blur; their cards follow one after another */
+html.ui-glass.js .reveal { transform: translateY(28px); filter: blur(6px); transition: opacity 1s var(--g-smooth), transform 1s var(--g-smooth), filter 1s var(--g-smooth); }
+html.ui-glass.js .reveal.in { filter: none; }
+html.ui-glass.js .g-stagger { opacity: 0; transform: translateY(18px) scale(.985); }
+html.ui-glass.js .reveal.in .g-stagger { opacity: 1; transform: none; transition: opacity .8s var(--g-smooth), transform .8s var(--g-smooth); transition-delay: calc(var(--gi, 0) * 60ms + 120ms); }
+
+/* 6. Hero: the portrait card gets a glass sheen and a soft coloured glow; the name's blue gets a slow shine */
+html.ui-glass .portrait { box-shadow: 0 30px 60px -24px rgba(0, 60, 220, .55), inset 0 1px 0 rgba(255, 255, 255, .35); }
+html.ui-glass .portrait::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: inherit; background: linear-gradient(135deg, rgba(255, 255, 255, .22) 0%, transparent 38%, transparent 70%, rgba(255, 255, 255, .08) 100%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); }
+/* The solid accent plane behind the portrait becomes a tinted pane of glass */
+@media (min-width: 961px) {
+  html.ui-glass .hero-art::before { background: linear-gradient(150deg, rgba(77, 124, 255, .75), rgba(0, 82, 255, .35)); opacity: 1; border: 1px solid rgba(255, 255, 255, .45); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 30px 60px -30px rgba(0, 60, 220, .5); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+}
+html.ui-glass .grad { background: linear-gradient(100deg, #0052FF 0%, #4D7CFF 35%, #8FB0FF 50%, #4D7CFF 65%, #0052FF 100%); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; animation: g-shine 9s ease-in-out infinite; }
+@keyframes g-shine { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
+html.ui-glass .chip-icon { background: var(--g-fill); }
+
+/* 7. Contact: the dark panel becomes deep glass with the brand light glowing through */
+html.ui-glass .inverted { position: relative; overflow: hidden; isolation: isolate; background: linear-gradient(160deg, rgba(15, 23, 42, .92), rgba(10, 22, 60, .92)); border: 1px solid rgba(255, 255, 255, .08); box-shadow: 0 40px 80px -40px rgba(0, 40, 160, .6), inset 0 1px 0 rgba(255, 255, 255, .08); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+html.ui-glass .inverted::before { content: ""; position: absolute; z-index: -1; width: 60%; aspect-ratio: 1; top: -40%; inset-inline-end: -15%; border-radius: 50%; background: radial-gradient(closest-side, rgba(0, 82, 255, .45), transparent); filter: blur(20px); }
+html.ui-glass .inverted::after { content: ""; position: absolute; z-index: -1; width: 45%; aspect-ratio: 1; bottom: -45%; inset-inline-start: -10%; border-radius: 50%; background: radial-gradient(closest-side, rgba(56, 189, 248, .22), transparent); filter: blur(20px); }
+html.ui-glass .contact-cards .cc { background: rgba(255, 255, 255, .05); border-color: rgba(255, 255, 255, .12); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); transition: transform .5s var(--g-spring), background-color .3s ease, border-color .3s ease; }
+html.ui-glass .contact-cards .cc:hover { transform: translateY(-3px); background: rgba(255, 255, 255, .10); }
+
+/* 8. Floating buttons and the IDE window share the glass */
+html.ui-glass .to-top { background: var(--g-fill); border: 1px solid var(--g-edge); backdrop-filter: blur(var(--g-blur)) saturate(170%); -webkit-backdrop-filter: blur(var(--g-blur)) saturate(170%); box-shadow: var(--g-shadow); }
+html.ui-glass .cv-fab { box-shadow: 0 14px 30px -10px rgba(0, 82, 255, .6), inset 0 1px 0 rgba(255, 255, 255, .35); }
+html.ui-glass .pt-window { border-radius: 18px; box-shadow: var(--g-shadow-hover); }
+
+/* Phones: lighter blur and fewer layers so scrolling stays at full frame rate */
+@media (max-width: 760px) {
+  html.ui-glass { --g-blur: 12px; }
+  html.ui-glass .topbar { top: 8px; width: calc(100% - 16px); border-radius: 18px; }
+  .g-ambient i { filter: blur(50px); }
+  .g-ambient i:nth-child(4) { display: none; }
+  html.ui-glass :is(.skill, .pill, .chip, .tool) { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--g-fill-strong); }
+}
+
+/* Calm mode: no drifting, no shine, no blur-in, for people who ask for less motion (and for the admin Motion off switch) */
+@media (prefers-reduced-motion: reduce) {
+  .g-ambient i, html.ui-glass .grad { animation: none; }
+  html.ui-glass.js .reveal { filter: none; }
+  html.ui-glass.js .g-stagger { opacity: 1; transform: none; }
+}
+html.ui-glass[data-motion="off"] .g-ambient i { animation: none; }
+html.ui-glass[data-motion="off"].js .g-stagger { opacity: 1 !important; transform: none !important; }
+html.ui-glass[data-motion="off"].js .reveal { filter: none !important; }
+/* Browsers without backdrop-filter get solid surfaces so text stays readable */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html.ui-glass :is(.card, .node, .row, .media-card, .slide, .tl-card, .skill, .topbar, .cv-hero-choices, .pcard-menu-list, .skill-panel) { background: var(--surface); }
+}
+/* Glass surfaces are their own layers, so an open skills drawer or links menu is lifted above the cards after it */
+html.ui-glass .skill-parent.is-open { z-index: 30; }
+html.ui-glass .pcard.menu-open, html.ui-glass .cv-hero { z-index: 30; }

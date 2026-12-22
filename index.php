@@ -55,6 +55,13 @@ $experience = array_values(array_filter($timeline, fn($t) => $t['kind'] === 'exp
 $heroPhoto = (string) ($profile['hero_photo'] ?? '');
 // Content hash of the CSS and JS: changes whenever the files change, so caches can't serve an old build
 $assetVersion = substr(md5((string) file_get_contents(__DIR__ . '/assets/style.css') . (string) file_get_contents(__DIR__ . '/assets/app.js')), 0, 8);
+// Glass UI preview: ?ui=glass turns it on for this browser (cookie), ?ui=off turns it off. Visitors without it see the normal design.
+$glassUi = ($_COOKIE['ui'] ?? '') === 'glass';
+if (isset($_GET['ui'])) {
+    $glassUi = $_GET['ui'] === 'glass';
+    setcookie('ui', $glassUi ? 'glass' : '', ['expires' => $glassUi ? time() + 2592000 : time() - 3600, 'path' => '/', 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off', 'httponly' => true]);
+}
+$glassVersion = $glassUi ? substr(md5((string) file_get_contents(__DIR__ . '/assets/glass.css') . (string) file_get_contents(__DIR__ . '/assets/glass.js')), 0, 8) : '';
 
 /** Site text for one language: the same page markup is rendered once per language and shown as one pane. */
 function render_pane(string $lang, array $shared): array {
@@ -458,7 +465,7 @@ $headline = $active['headline'];
 $about = $active['about'];
 ?>
 <!doctype html>
-<html lang="<?= $lang ?>" dir="<?= $dir ?>" data-title-en="<?= e($titles['en']) ?>" data-title-fa="<?= e($titles['fa']) ?>" data-desc-en="<?= e($descs['en']) ?>" data-desc-fa="<?= e($descs['fa']) ?>"<?= $themeSettings['theme_mode'] !== 'system' ? ' data-theme="' . $themeSettings['theme_mode'] . '"' : '' ?> data-motion="<?= $themeSettings['theme_motion'] ?>" data-glass="<?= $themeSettings['theme_glass'] ?>">
+<html lang="<?= $lang ?>" dir="<?= $dir ?>" data-title-en="<?= e($titles['en']) ?>" data-title-fa="<?= e($titles['fa']) ?>" data-desc-en="<?= e($descs['en']) ?>" data-desc-fa="<?= e($descs['fa']) ?>"<?= $themeSettings['theme_mode'] !== 'system' ? ' data-theme="' . $themeSettings['theme_mode'] . '"' : '' ?> data-motion="<?= $themeSettings['theme_motion'] ?>" data-glass="<?= $themeSettings['theme_glass'] ?>"<?= $glassUi ? ' class="ui-glass"' : '' ?>>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -500,7 +507,7 @@ $personData = array_filter($personData, fn($v) => $v !== null && $v !== []);
 ?>
 <title><?= e($titles[$lang]) ?></title>
 <meta name="description" content="<?= e($description) ?>">
-<meta name="robots" content="<?= $isPreview || $editMode ? 'noindex, nofollow' : 'index, follow' ?>">
+<meta name="robots" content="<?= $isPreview || $editMode || $glassUi ? 'noindex, nofollow' : 'index, follow' ?>">
 <link rel="canonical" href="<?= e($pageUrl) ?>">
 <link rel="alternate" hreflang="en" href="<?= e($siteUrl . '/') ?>">
 <link rel="alternate" hreflang="fa" href="<?= e($siteUrl . '/?lang=fa') ?>">
@@ -537,6 +544,7 @@ $personData = array_filter($personData, fn($v) => $v !== null && $v !== []);
 </script>
 <link rel="stylesheet" href="assets/style.css?v=<?= $assetVersion ?>">
 <style id="theme"><?= theme_css($themeSettings) ?></style>
+<?php if ($glassUi): ?><link rel="stylesheet" href="assets/glass.css?v=<?= $glassVersion ?>"><?php endif; ?>
 <?php if ($editMode): ?>
 <meta name="ve-csrf" content="<?= e($editCsrf) ?>">
 <link rel="stylesheet" href="assets/visual-edit.css?v=<?= substr(md5((string) file_get_contents(__DIR__ . '/assets/visual-edit.css') . (string) file_get_contents(__DIR__ . '/assets/visual-edit.js')), 0, 8) ?>">
@@ -552,6 +560,7 @@ $personData = array_filter($personData, fn($v) => $v !== null && $v !== []);
 <!-- build <?= $assetVersion ?> -->
 
 <script src="assets/app.js?v=<?= $assetVersion ?>" defer></script>
+<?php if ($glassUi): ?><script src="assets/glass.js?v=<?= $glassVersion ?>" defer></script><?php endif; ?>
 <?php if ($editMode): ?><script src="assets/visual-edit.js?v=<?= substr(md5((string) file_get_contents(__DIR__ . '/assets/visual-edit.js')), 0, 8) ?>" defer></script><?php endif; ?>
 </body>
 </html>
