@@ -21,6 +21,10 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
+          # Encrypted FTP (explicit TLS), so the password and files never cross the internet in plain text.
+          # The host's FTP certificate is self-signed (CN s355.bitcommand.com), so it cannot be verified: "loose" still encrypts.
+          protocol: ftps
+          security: loose
           local-dir: ./
           server-dir: ./
           exclude: |
