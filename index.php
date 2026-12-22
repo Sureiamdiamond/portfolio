@@ -71,11 +71,11 @@ $experience = array_values(array_filter($timeline, fn($t) => $t['kind'] === 'exp
 $heroPhoto = (string) ($profile['hero_photo'] ?? '');
 // Content hash of the CSS and JS: changes whenever the files change, so caches can't serve an old build
 $assetVersion = substr(md5((string) file_get_contents(__DIR__ . '/assets/style.css') . (string) file_get_contents(__DIR__ . '/assets/app.js')), 0, 8);
-// Glass UI preview: ?ui=glass turns it on for this browser (cookie), ?ui=off turns it off. Visitors without it see the normal design.
-$glassUi = ($_COOKIE['ui'] ?? '') === 'glass';
+// Glass UI is the default design. ?ui=off brings back the old look for this browser (cookie), ?ui=glass returns to glass.
+$glassUi = ($_COOKIE['ui'] ?? '') !== 'off';
 if (isset($_GET['ui'])) {
-    $glassUi = $_GET['ui'] === 'glass';
-    setcookie('ui', $glassUi ? 'glass' : '', ['expires' => $glassUi ? time() + 2592000 : time() - 3600, 'path' => '/', 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off', 'httponly' => true]);
+    $glassUi = $_GET['ui'] !== 'off';
+    setcookie('ui', $glassUi ? '' : 'off', ['expires' => $glassUi ? time() - 3600 : time() + 2592000, 'path' => '/', 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off', 'httponly' => true]);
 }
 $glassVersion = $glassUi ? substr(md5((string) file_get_contents(__DIR__ . '/assets/glass.css') . (string) file_get_contents(__DIR__ . '/assets/glass.js')), 0, 8) : '';
 
@@ -559,7 +559,7 @@ $structuredData = [
 ?>
 <title><?= e($titles[$lang]) ?></title>
 <meta name="description" content="<?= e($description) ?>">
-<meta name="robots" content="<?= $isPreview || $editMode || $glassUi ? 'noindex, nofollow' : 'index, follow' ?>">
+<meta name="robots" content="<?= $isPreview || $editMode || isset($_GET['ui']) ? 'noindex, nofollow' : 'index, follow' ?>">
 <link rel="canonical" href="<?= e($pageUrl) ?>">
 <link rel="alternate" hreflang="fa" href="<?= e($langUrls['fa']) ?>">
 <link rel="alternate" hreflang="en" href="<?= e($langUrls['en']) ?>">
