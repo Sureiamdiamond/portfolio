@@ -444,3 +444,5 @@ html.ui-glass .topbar.g-bar-shrink, html.ui-glass .topbar.g-bar-grow { animation
 html.ui-glass .topbar.g-measure, html.ui-glass .topbar.g-measure * { transition: none !important; }
 @media (prefers-reduced-motion: reduce) { html.ui-glass .topbar, html.ui-glass .topbar * { transition-duration: 0s !important; } }
 @media (min-width: 961px) { html.ui-glass .topbar.g-compact .topbar-inner { gap: 16px; } }
+/* Keep the same layout rule in both states, so while the width shrinks the items slide in from the ends instead of jumping to the middle */
+@media (min-width: 961px) { html.ui-glass .topbar.g-compact .topbar-inner { justify-content: space-between; } }
