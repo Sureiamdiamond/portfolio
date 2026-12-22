@@ -1,0 +1,28 @@
+name: FTPS probe (no upload)
+
+on:
+  push:
+    branches: [claude/project-thread-qjx31k]
+    paths: [.github/workflows/ftps-probe.yml]
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Certificate the FTP server shows over explicit TLS
+        env:
+          HOST: ${{ secrets.FTP_SERVER }}
+        run: |
+          echo | timeout 20 openssl s_client -connect "$HOST:21" -starttls ftp 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName || echo "no TLS on port 21"
+      - name: List the folder over FTPS, certificate checked
+        env:
+          HOST: ${{ secrets.FTP_SERVER }}
+          U: ${{ secrets.FTP_USERNAME }}
+          P: ${{ secrets.FTP_PASSWORD }}
+        run: curl -sS --ssl-reqd --max-time 30 -l "ftp://$HOST/" --user "$U:$P" | head -5 && echo STRICT_OK || echo STRICT_FAILED
+      - name: List the folder over FTPS, certificate not checked
+        env:
+          HOST: ${{ secrets.FTP_SERVER }}
+          U: ${{ secrets.FTP_USERNAME }}
+          P: ${{ secrets.FTP_PASSWORD }}
+        run: curl -sS --ssl-reqd -k --max-time 30 -l "ftp://$HOST/" --user "$U:$P" | head -5 && echo LOOSE_OK || echo LOOSE_FAILED
