@@ -155,7 +155,9 @@ function save_admin_account(string $username, string $hash): void {
 const LOGIN_LIMIT_FILE = DATA_DIR . '/login_limit.json';
 
 function login_limits(): array {
-    return is_file(LOGIN_LIMIT_FILE) ? (json_decode((string) file_get_contents(LOGIN_LIMIT_FILE), true) ?: []) : [];
+    $all = is_file(LOGIN_LIMIT_FILE) ? (json_decode((string) file_get_contents(LOGIN_LIMIT_FILE), true) ?: []) : [];
+    // Entries of IPs that are no longer blocked and were last seen over a day ago are dropped, so the file does not grow forever
+    return array_filter(is_array($all) ? $all : [], static fn($e) => is_array($e) && (($e['until'] ?? 0) > time() || ($e['last'] ?? 0) > time() - 86400));
 }
 
 function login_blocked(string $ip): bool {
@@ -166,7 +168,7 @@ function login_blocked(string $ip): bool {
 function login_failed(string $ip): void {
     $all = login_limits();
     $fails = (int) ($all[$ip]['fails'] ?? 0) + 1;
-    $all[$ip] = $fails >= 5 ? ['fails' => 0, 'until' => time() + 900] : ['fails' => $fails, 'until' => 0];
+    $all[$ip] = $fails >= 5 ? ['fails' => 0, 'until' => time() + 900, 'last' => time()] : ['fails' => $fails, 'until' => 0, 'last' => time()];
     @file_put_contents(LOGIN_LIMIT_FILE, json_encode($all), LOCK_EX);
 }
 

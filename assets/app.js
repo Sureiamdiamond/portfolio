@@ -963,7 +963,7 @@ document.querySelectorAll('.pane').forEach((pane) => initPane(pane, pane.dataset
     if (meta && html.dataset['desc' + cap]) meta.setAttribute('content', html.dataset['desc' + cap]);
     // Binary mode is never saved: the cookie keeps the last normal language, and the URL drops ?lang=bin so a reload does not restore it
     if (lang !== 'bin') {
-      try { document.cookie = 'lang=' + lang + '; path=/; max-age=31536000; samesite=lax'; } catch (e) { /* cookies blocked: the choice applies to this page */ }
+      try { document.cookie = 'lang=' + lang + '; path=/; max-age=31536000; samesite=lax' + (location.protocol === 'https:' ? '; secure' : ''); } catch (e) { /* cookies blocked: the choice applies to this page */ }
     }
     try { history.replaceState(null, '', lang === 'bin' ? location.pathname : '?lang=' + lang + location.hash); } catch (e) { /* history blocked: the URL keeps its old language */ }
     document.querySelectorAll('[data-lang-choice]').forEach((a) => {

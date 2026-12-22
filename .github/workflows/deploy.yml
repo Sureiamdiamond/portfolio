@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Upload to public_html over FTP
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.4
+        uses: SamKirkland/FTP-Deploy-Action@8a24039354ee91000cb948cb4a1dbdf1a1b94a3c # v4.3.4, pinned to its commit so a moved tag cannot change what runs with the FTP password
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}

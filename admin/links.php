@@ -6,7 +6,8 @@ ini_set('session.use_strict_mode', '1');
 session_start();
 require __DIR__ . '/../db.php';
 
-if (empty($_SESSION['auth'])) {
+// Same rules as the panel: signed in and not idle for more than two hours
+if (empty($_SESSION['auth']) || time() - (int) ($_SESSION['seen'] ?? 0) > 7200) {
     header('Location: index.php');
     exit;
 }
