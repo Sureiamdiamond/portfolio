@@ -389,3 +389,30 @@ html.ui-glass .nav-links > .p-mark { left: 0; margin: 0 4px 0 0; margin-inline-e
 @media (max-width: 760px) { html.ui-glass .nav-links > .p-mark { display: none; } }
 /* The tab drop: corners 40% tighter than the round pill (19px → 11px) */
 .g-goo-nav i, .g-goo-nav b { border-radius: 11px; }
+/* Compact bar 15% smaller than before (visual width 900 × .94 → 900 × .80); the layout width stays 900px so nothing wraps */
+@media (min-width: 961px) {
+  html.ui-glass .topbar.g-compact { max-width: min(900px, calc(100% - 24px)); transform: scale(.8); }
+}
+@media (max-width: 960px) {
+  html.ui-glass .topbar.g-compact { transform: scale(.85); }
+}
+/* Once the page scrolls, the bar floats over text: more fill and blur so what is behind never competes with the menu */
+html.ui-glass .topbar.g-scrolled { background: rgba(248, 250, 255, .74); backdrop-filter: blur(18px) saturate(180%); -webkit-backdrop-filter: blur(18px) saturate(180%); }
+@media (prefers-color-scheme: dark) { html.ui-glass:not([data-theme="light"]) .topbar.g-scrolled { background: rgba(12, 18, 34, .74); } }
+html.ui-glass[data-theme="dark"] .topbar.g-scrolled { background: rgba(12, 18, 34, .74); }
+/* Shrink with zoom, not a scale transform: Chromium stops blurring behind a scaled sticky bar, which let page text show through */
+@media (min-width: 961px) {
+  html.ui-glass .topbar.g-compact { transform: none; zoom: .8; }
+}
+@media (max-width: 960px) {
+  html.ui-glass .topbar.g-compact { transform: none; zoom: .85; }
+}
+html.ui-glass .topbar { transition: max-width .7s var(--g-spring), zoom .5s var(--g-smooth), box-shadow .4s var(--g-smooth), background-color .4s var(--g-smooth); }
+
+/* Smooth hand-off when the bar changes size (zoom itself can't animate) */
+@keyframes g-bar-shrink { from { transform: scale(1.18); opacity: .85; } to { transform: none; opacity: 1; } }
+@keyframes g-bar-grow { from { transform: scale(.82); opacity: .85; } to { transform: none; opacity: 1; } }
+html.ui-glass .topbar.g-bar-shrink { animation: g-bar-shrink .45s var(--g-spring) both; }
+html.ui-glass .topbar.g-bar-grow { animation: g-bar-grow .45s var(--g-spring) both; }
+@media (prefers-reduced-motion: reduce) { html.ui-glass .topbar.g-bar-shrink, html.ui-glass .topbar.g-bar-grow { animation: none; } }
+html[data-motion="off"] .topbar.g-bar-shrink, html[data-motion="off"] .topbar.g-bar-grow { animation: none; }
