@@ -275,3 +275,62 @@ html.ui-glass :is(.topbar, .btn:not(.cv-fab), .tool, .chip, .chip-icon, .portrai
   .ptile:not(.sm), .skip, .paper-files li a, .skill-initials, .pcard-shot img, .pcard-shots img, .pt-window, .nav-links a, .g-navpill, .slide iframe, .pt-image img, .tl-logo.tl-initials, .media-cover),
 html.ui-glass .hero-art::before { border-radius: var(--g-r); }
 html.ui-glass .cv-choices .btn, html.ui-glass .cv-hero-choices .btn { border-radius: var(--g-r); }
+
+/* ---- Clear liquid glass (Apple WWDC25 look): almost no frosting, a bright refracting rim, light pooling inside the edge.
+   Text cards keep a little more fill so reading stays easy. ---- */
+html.ui-glass {
+  --g-fill: rgba(255, 255, 255, .16);
+  --g-fill-card: rgba(255, 255, 255, .42);
+  --g-edge: rgba(255, 255, 255, .7);
+  --g-blur: 6px;
+  --g-rim: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 -1px 0 rgba(255, 255, 255, .45), inset 1px 0 0 rgba(255, 255, 255, .5), inset -1px 0 0 rgba(255, 255, 255, .5),
+           inset 0 0 16px rgba(255, 255, 255, .45), inset 0 -12px 20px -14px rgba(255, 255, 255, .9), inset 0 10px 18px -14px rgba(255, 255, 255, .9);
+  --g-drop: 0 8px 24px -10px rgba(15, 35, 90, .28), 0 1px 2px rgba(15, 23, 42, .06);
+}
+@media (prefers-color-scheme: dark) {
+  html.ui-glass:not([data-theme="light"]) {
+    --g-fill: rgba(255, 255, 255, .05); --g-fill-card: rgba(20, 30, 54, .45); --g-edge: rgba(255, 255, 255, .16);
+    --g-rim: inset 0 1px 0 rgba(255, 255, 255, .35), inset 0 -1px 0 rgba(255, 255, 255, .12), inset 1px 0 0 rgba(255, 255, 255, .12), inset -1px 0 0 rgba(255, 255, 255, .12),
+             inset 0 0 16px rgba(255, 255, 255, .06), inset 0 -12px 20px -14px rgba(160, 190, 255, .35), inset 0 10px 18px -14px rgba(255, 255, 255, .3);
+    --g-drop: 0 10px 28px -10px rgba(0, 0, 0, .6);
+  }
+}
+html.ui-glass[data-theme="dark"] {
+  --g-fill: rgba(255, 255, 255, .05); --g-fill-card: rgba(20, 30, 54, .45); --g-edge: rgba(255, 255, 255, .16);
+  --g-rim: inset 0 1px 0 rgba(255, 255, 255, .35), inset 0 -1px 0 rgba(255, 255, 255, .12), inset 1px 0 0 rgba(255, 255, 255, .12), inset -1px 0 0 rgba(255, 255, 255, .12),
+           inset 0 0 16px rgba(255, 255, 255, .06), inset 0 -12px 20px -14px rgba(160, 190, 255, .35), inset 0 10px 18px -14px rgba(255, 255, 255, .3);
+  --g-drop: 0 10px 28px -10px rgba(0, 0, 0, .6);
+}
+html.ui-glass :is(.topbar, .tool, .btn-outline, .pill, .chip, .chip-icon, .view-switch, .to-top, .skill, .cc) {
+  background: var(--g-fill); border-color: var(--g-edge); box-shadow: var(--g-rim), var(--g-drop);
+  backdrop-filter: blur(var(--g-blur)) saturate(180%) brightness(1.04); -webkit-backdrop-filter: blur(var(--g-blur)) saturate(180%) brightness(1.04);
+}
+html.ui-glass .topbar.g-scrolled { background: color-mix(in srgb, var(--g-fill) 100%, var(--bg) 25%); box-shadow: var(--g-rim), var(--g-drop); }
+html.ui-glass :is(.card, .node, .row, .media-card, .slide, .tl-card) { background: var(--g-fill-card); border-color: var(--g-edge); box-shadow: var(--g-rim), var(--g-drop); backdrop-filter: blur(10px) saturate(180%); -webkit-backdrop-filter: blur(10px) saturate(180%); }
+html.ui-glass :is(.card, .media-card, .tl-card, .row):hover { box-shadow: var(--g-rim), var(--g-shadow-hover); }
+html.ui-glass .contact-cards .cc { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 0 14px rgba(255, 255, 255, .05), inset 0 -10px 18px -14px rgba(160, 190, 255, .4); }
+/* Real lensing where the browser can do it (set up by glass.js): the rim bends what is behind it */
+html.ui-glass .g-lens { backdrop-filter: var(--g-lens) blur(1.5px) saturate(190%) brightness(1.05); -webkit-backdrop-filter: blur(var(--g-blur)) saturate(180%); }
+html.ui-glass .contact-cards .cc.g-lens { backdrop-filter: var(--g-lens) blur(2px) saturate(160%); }
+@media (max-width: 760px) {
+  html.ui-glass :is(.skill, .pill, .chip, .tool) { background: var(--g-fill); }
+  html.ui-glass .skill { background: color-mix(in srgb, var(--g-fill-card) 70%, transparent); }
+}
+
+/* Liquid drops (glass.js): two drops joined by the goo filter, so they pull apart through a neck and melt back together */
+.g-goo { position: absolute; inset: -8px 0; z-index: 0; pointer-events: none; filter: url(#g-goo); opacity: 0; transition: opacity .3s ease; }
+.g-goo.on { opacity: 1; }
+.g-goo i { position: absolute; top: 50%; left: 0; width: 0; border-radius: 999px; will-change: transform, width; }
+.g-goo-nav i { height: 38px; margin-top: -19px; background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
+html.ui-glass .g-goo-nav { opacity: 0; }
+html.ui-glass .g-goo-nav.on { opacity: .95; }
+.g-goo-switch { inset: -8px 0; }
+.g-goo-switch i { height: calc(100% - 24px); top: 12px; margin-top: 0; background: var(--fg); }
+html.ui-glass .nav-links .g-navpill, html.ui-glass .view-switch .g-vdrop { display: none; }
+html.ui-glass .view-switch.g-has-drop button.on { background: transparent; }
+html.ui-glass .nav-links a.g-active { color: var(--accent); }
+/* The drops are the nav highlight now, so links do not get their own 16px box on hover */
+html.ui-glass .nav-links a:hover, html.ui-glass .nav-links a:focus-visible { background: transparent; }
+.g-goo b { position: absolute; top: 50%; left: 0; width: 0; height: 26px; margin-top: -13px; border-radius: 999px; opacity: 0; transform-origin: 0 50%; will-change: transform, width; }
+.g-goo-nav b { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
+.g-goo-switch b { background: var(--fg); height: 20px; margin-top: -10px; }
