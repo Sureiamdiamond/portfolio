@@ -266,3 +266,12 @@ html.ui-glass .topbar-inner { max-width: 100%; }
   html.ui-glass .nav-links::-webkit-scrollbar { display: none; }
   html.ui-glass .nav-links a { padding: 0 9px; }
 }
+
+/* One corner size everywhere: 16px. Only pills and circles stay fully round (tags, the role pill, the Normal/IDE switch,
+   the floating CV and back-to-top buttons, dots and rings). */
+html.ui-glass { --radius: 16px; --g-r: 16px; }
+html.ui-glass :is(.topbar, .btn:not(.cv-fab), .tool, .chip, .chip-icon, .portrait, .card, .node, .row, .media-card, .slide, .tl-card,
+  .skill, .skill-head, .skill-panel, .skill-child, .pcard-menu-list, .pcard-menu-list a, .cv-hero-choices, .cc, .inverted,
+  .ptile:not(.sm), .skip, .paper-files li a, .skill-initials, .pcard-shot img, .pcard-shots img, .pt-window, .nav-links a, .g-navpill, .slide iframe, .pt-image img, .tl-logo.tl-initials, .media-cover),
+html.ui-glass .hero-art::before { border-radius: var(--g-r); }
+html.ui-glass .cv-choices .btn, html.ui-glass .cv-hero-choices .btn { border-radius: var(--g-r); }
