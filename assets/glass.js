@@ -48,8 +48,8 @@
       holder.setAttribute('width', '0'); holder.setAttribute('height', '0');
       holder.style.position = 'absolute';
       holder.innerHTML = '<filter id="g-goo" x="-20%" y="-60%" width="140%" height="220%" color-interpolation-filters="sRGB">' +
-        '<feGaussianBlur in="SourceGraphic" stdDeviation="6" result="b"/>' +
-        '<feColorMatrix in="b" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10" result="goo"/>' +
+        '<feGaussianBlur in="SourceGraphic" stdDeviation="4" result="b"/>' +
+        '<feColorMatrix in="b" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9" result="goo"/>' +
         '<feGaussianBlur in="goo" stdDeviation="1.6" result="soft"/>' +
         '<feSpecularLighting in="soft" surfaceScale="2" specularConstant=".55" specularExponent="30" lighting-color="#ffffff" result="spec"><feDistantLight azimuth="240" elevation="48"/></feSpecularLighting>' +
         '<feComposite in="spec" in2="goo" operator="in" result="shine"/>' +
@@ -116,8 +116,23 @@
       if (nav.closest('.pt-window')) return;
       var links = Array.prototype.filter.call(nav.querySelectorAll('a[href^="#"]'), function (a) { return document.getElementById(a.getAttribute('href').slice(1)); });
       if (!links.length) return;
+      // The «پ» mark lives inside the first link in the markup; take it out so it is never part of a tab or its drop
+      var mark = nav.querySelector('a .p-mark');
+      if (mark) nav.insertBefore(mark, links[0]);
       var drops = Drops(nav, 'g-goo-nav');
-      var current = null, hover = null;
+      var current = null, hover = null, lockUntil = 0, lockT = 0;
+      // A click jumps the drop straight to that tab and holds it there while the page scrolls past the other sections
+      function unlockSoon() { clearTimeout(lockT); lockT = setTimeout(function () { lockUntil = 0; }, 180); }
+      links.forEach(function (a) {
+        a.addEventListener('click', function () {
+          lockUntil = Date.now() + 3000;
+          hover = null;
+          setActive(a);
+        });
+      });
+      addEventListener('scroll', function () { if (lockUntil) unlockSoon(); }, { passive: true });
+      addEventListener('wheel', function () { lockUntil = 0; }, { passive: true });
+      addEventListener('touchstart', function () { lockUntil = 0; }, { passive: true });
       function update(instant) {
         if (current && !current.offsetParent) return;
         drops.to(hover || current, hover || current, instant);
@@ -132,7 +147,7 @@
       if ('IntersectionObserver' in window) {
         var io = new IntersectionObserver(function (entries) {
           entries.forEach(function (e) {
-            if (e.isIntersecting) setActive(links.find(function (l) { return l.getAttribute('href').slice(1) === e.target.id; }));
+            if (e.isIntersecting && !(lockUntil && Date.now() < lockUntil)) setActive(links.find(function (l) { return l.getAttribute('href').slice(1) === e.target.id; }));
           });
         }, { rootMargin: '-45% 0px -50% 0px' });
         links.forEach(function (a) { io.observe(document.getElementById(a.getAttribute('href').slice(1))); });

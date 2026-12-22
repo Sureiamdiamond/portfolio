@@ -384,3 +384,8 @@ html.ui-glass .topbar { transform-origin: 50% 0; transition: max-width .7s var(-
 /* The goo filter needs solid drops (it rebuilds their edge from alpha); the layer's opacity makes them see-through */
 .g-goo-nav i, .g-goo-nav b { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
 html.ui-glass .g-goo-nav.on { opacity: .85; }
+/* «پ» stands on its own beside the tabs (glass.js moves it out of the first link) */
+html.ui-glass .nav-links > .p-mark { left: 0; margin: 0 4px 0 0; margin-inline-end: 14px; align-self: center; flex: none; }
+@media (max-width: 760px) { html.ui-glass .nav-links > .p-mark { display: none; } }
+/* The tab drop: corners 40% tighter than the round pill (19px → 11px) */
+.g-goo-nav i, .g-goo-nav b { border-radius: 11px; }
