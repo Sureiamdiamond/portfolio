@@ -334,3 +334,53 @@ html.ui-glass .nav-links a:hover, html.ui-glass .nav-links a:focus-visible { bac
 .g-goo b { position: absolute; top: 50%; left: 0; width: 0; height: 26px; margin-top: -13px; border-radius: 999px; opacity: 0; transform-origin: 0 50%; will-change: transform, width; }
 .g-goo-nav b { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
 .g-goo-switch b { background: var(--fg); height: 20px; margin-top: -10px; }
+
+/* ---- Refinement (Parsa's review): calmer light, the «پ» inside the bar, a quieter professional glass, a centred compact bar ---- */
+/* Background light: much softer, and balanced so no side glows more than the other */
+html.ui-glass { --g-blob-1: rgba(0, 82, 255, .12); --g-blob-2: rgba(77, 124, 255, .10); --g-blob-3: rgba(56, 189, 248, .10); --g-blob-4: rgba(139, 92, 246, .07); }
+@media (prefers-color-scheme: dark) {
+  html.ui-glass:not([data-theme="light"]) { --g-blob-1: rgba(0, 82, 255, .13); --g-blob-2: rgba(77, 124, 255, .08); --g-blob-3: rgba(14, 165, 233, .06); --g-blob-4: rgba(139, 92, 246, .07); }
+}
+html.ui-glass[data-theme="dark"] { --g-blob-1: rgba(0, 82, 255, .13); --g-blob-2: rgba(77, 124, 255, .08); --g-blob-3: rgba(14, 165, 233, .06); --g-blob-4: rgba(139, 92, 246, .07); }
+/* The strongest light sits up in the middle, behind the name, instead of beside the photo */
+.g-ambient i:nth-child(1) { inset-inline-end: auto; left: 50%; margin-left: -23vmax; top: -24vmax; }
+.g-ambient i:nth-child(2) { top: 55vh; }
+html.ui-glass .hero-art::after { display: none; }
+html.ui-glass .portrait { box-shadow: 0 24px 50px -28px rgba(0, 40, 160, .55), inset 0 1px 0 rgba(255, 255, 255, .25); }
+
+/* The «پ» mark is the first thing inside the bar (it used to be pushed 45px out past the edge) */
+@media (min-width: 761px) {
+  html.ui-glass .nav-links .p-mark { left: 0; margin-inline: 4px 14px; align-self: center; }
+  html.ui-glass[dir="ltr"] .nav-links .p-mark { left: 0; }
+}
+
+/* Professional glass: one hairline rim and a faint top highlight, no thick glowing edge */
+html.ui-glass {
+  --g-rim: inset 0 1px 0 rgba(255, 255, 255, .75), inset 0 0 0 1px rgba(255, 255, 255, .18);
+  --g-drop: 0 6px 20px -12px rgba(15, 35, 90, .25);
+  --g-edge: rgba(255, 255, 255, .55);
+  --g-fill: rgba(255, 255, 255, .28);
+}
+@media (prefers-color-scheme: dark) {
+  html.ui-glass:not([data-theme="light"]) { --g-rim: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px rgba(255, 255, 255, .04); --g-drop: 0 8px 24px -14px rgba(0, 0, 0, .7); --g-edge: rgba(255, 255, 255, .09); --g-fill: rgba(255, 255, 255, .045); }
+}
+html.ui-glass[data-theme="dark"] { --g-rim: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px rgba(255, 255, 255, .04); --g-drop: 0 8px 24px -14px rgba(0, 0, 0, .7); --g-edge: rgba(255, 255, 255, .09); --g-fill: rgba(255, 255, 255, .045); }
+/* Lens bends only a thin edge now (glass.js uses a smaller scale), and the pointer rim is fainter */
+html.ui-glass :is(.card, .media-card, .tl-card, .row, .topbar, .btn-outline, .tool, .skill, .cc)::before { background: radial-gradient(140px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, .55), rgba(160, 190, 255, .2) 40%, transparent 70%); padding: 1px; }
+/* Nav drop: a quiet tinted capsule with a fine edge; the text is centred in it */
+.g-goo-nav i, .g-goo-nav b { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+html.ui-glass .g-goo-nav.on { opacity: 1; }
+html.ui-glass .nav-links a { justify-content: center; }
+/* Smaller wobble on press, smaller tilt */
+@keyframes g-wobble { 0% { transform: scale(1.03, .95); } 35% { transform: scale(.985, 1.02); } 70% { transform: scale(1.005, .997); } 100% { transform: none; } }
+html.ui-glass :is(.btn, .tool, .view-switch button, .skill-head, .skill:not(.skill-parent), .cc, .to-top, .cv-fab):active { transform: scale(.97); }
+html.ui-glass :is(.btn, .tool, .to-top, .cv-fab, .cc):hover { transform: translateY(-1px); }
+
+/* Compact bar on scroll: narrower and shorter, always centred on the page */
+html.ui-glass .topbar { transform-origin: 50% 0; transition: max-width .7s var(--g-spring), transform .7s var(--g-spring), box-shadow .4s var(--g-smooth), background-color .4s var(--g-smooth); }
+@media (min-width: 961px) {
+  html.ui-glass .topbar.g-compact { max-width: min(900px, calc(100% - 24px)); transform: scale(.94); }
+}
+/* The goo filter needs solid drops (it rebuilds their edge from alpha); the layer's opacity makes them see-through */
+.g-goo-nav i, .g-goo-nav b { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+html.ui-glass .g-goo-nav.on { opacity: .85; }

@@ -51,9 +51,9 @@
         '<feGaussianBlur in="SourceGraphic" stdDeviation="6" result="b"/>' +
         '<feColorMatrix in="b" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10" result="goo"/>' +
         '<feGaussianBlur in="goo" stdDeviation="1.6" result="soft"/>' +
-        '<feSpecularLighting in="soft" surfaceScale="4" specularConstant="1.1" specularExponent="22" lighting-color="#ffffff" result="spec"><feDistantLight azimuth="240" elevation="48"/></feSpecularLighting>' +
+        '<feSpecularLighting in="soft" surfaceScale="2" specularConstant=".55" specularExponent="30" lighting-color="#ffffff" result="spec"><feDistantLight azimuth="240" elevation="48"/></feSpecularLighting>' +
         '<feComposite in="spec" in2="goo" operator="in" result="shine"/>' +
-        '<feComposite in="goo" in2="shine" operator="arithmetic" k1="0" k2="1" k3=".75" k4="0"/>' +
+        '<feComposite in="goo" in2="shine" operator="arithmetic" k1="0" k2="1" k3=".45" k4="0"/>' +
         '</filter>';
       document.body.appendChild(holder);
     }
@@ -227,8 +227,8 @@
         if (!f) { f = document.createElementNS('http://www.w3.org/2000/svg', 'filter'); f.setAttribute('id', id); document.getElementById('g-filters').appendChild(f); }
         f.setAttribute('x', '0'); f.setAttribute('y', '0'); f.setAttribute('width', w); f.setAttribute('height', h);
         f.setAttribute('filterUnits', 'userSpaceOnUse'); f.setAttribute('color-interpolation-filters', 'sRGB');
-        var scale = Math.min(28, Math.max(10, h * .45));
-        f.innerHTML = '<feImage href="' + lensMap(w, h, r, Math.min(18, h / 2.2)) + '" x="0" y="0" width="' + w + '" height="' + h + '" result="m"/>' +
+        var scale = Math.min(14, Math.max(6, h * .22));
+        f.innerHTML = '<feImage href="' + lensMap(w, h, r, Math.min(10, h / 3)) + '" x="0" y="0" width="' + w + '" height="' + h + '" result="m"/>' +
           '<feDisplacementMap in="SourceGraphic" in2="m" scale="' + scale + '" xChannelSelector="R" yChannelSelector="G"/>';
         el.classList.add('g-lens');
         el.style.setProperty('--g-lens', 'url(#' + id + ')');
