@@ -262,10 +262,24 @@
       var want = scrollY > 40;
       if (want === compact) return;
       var first = compact === null; compact = want;
-      document.querySelectorAll('.topbar').forEach(function (t) { t.classList.toggle('g-compact', compact);
-        if (first) return; t.classList.remove('g-bar-shrink', 'g-bar-grow'); void t.offsetWidth;
-        t.classList.add(compact ? 'g-bar-shrink' : 'g-bar-grow');
-        clearTimeout(t._gbt); t._gbt = setTimeout(function () { t.classList.remove('g-bar-shrink', 'g-bar-grow'); }, 500); });
+      var calm = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'off';
+      document.querySelectorAll('.topbar').forEach(function (t) {
+        // Width can't transition to fit-content, so measure the end width and animate between pixel values
+        var wide = innerWidth > 960 && t.offsetParent !== null && !first && !calm;
+        var w0 = wide ? t.getBoundingClientRect().width : 0;
+        if (!wide) { t.classList.toggle('g-compact', compact); return; }
+        // Measure the end width without transitions, then go back and let everything move together
+        t.classList.add('g-measure'); t.style.width = '';
+        t.classList.toggle('g-compact', compact);
+        var w1 = t.getBoundingClientRect().width;
+        t.classList.toggle('g-compact', !compact); void t.offsetWidth;
+        t.style.width = w0 + 'px'; void t.offsetWidth;
+        t.classList.remove('g-measure'); void t.offsetWidth;
+        t.classList.toggle('g-compact', compact);
+        t.style.transition = 'width .55s cubic-bezier(.22,1,.36,1), box-shadow .4s, background-color .4s';
+        t.style.width = w1 + 'px';
+        clearTimeout(t._gbt); t._gbt = setTimeout(function () { t.style.width = ''; t.style.transition = ''; }, 600);
+      });
     }
     addEventListener('scroll', barSize, { passive: true });
     barSize();

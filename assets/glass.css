@@ -427,3 +427,20 @@ html[data-motion="off"] .topbar.g-bar-shrink, html[data-motion="off"] .topbar.g-
 }
 @keyframes g-bar-shrink { from { transform: scale(1.06); opacity: .9; } to { transform: none; opacity: 1; } }
 @keyframes g-bar-grow { from { transform: scale(.94); opacity: .9; } to { transform: none; opacity: 1; } }
+
+/* Compact bar v3: no zoom (it can't animate). The bar slims down with real sizes that
+   transition, the language button folds away, and glass.js animates the width. */
+html.ui-glass .topbar.g-compact { zoom: 1 !important; }
+html.ui-glass .topbar-inner { transition: min-height .5s var(--g-smooth), gap .5s var(--g-smooth); }
+html.ui-glass .topbar .nav-links a { transition: font-size .5s var(--g-smooth), min-height .5s var(--g-smooth), padding .5s var(--g-smooth), color .2s; }
+html.ui-glass .topbar .nav-actions > .tool, html.ui-glass .topbar .nav-actions > .btn { transition: min-height .5s var(--g-smooth), min-width .5s var(--g-smooth), padding .5s var(--g-smooth), font-size .5s var(--g-smooth), transform .3s var(--g-spring); }
+html.ui-glass .topbar .lang-menu { max-width: 160px; transition: max-width .5s var(--g-smooth), opacity .3s var(--g-smooth), margin .5s var(--g-smooth), transform .5s var(--g-spring); }
+html.ui-glass .topbar.g-compact .lang-menu { max-width: 0; opacity: 0; margin-inline-end: -6px; transform: scale(.6); overflow: hidden; pointer-events: none; }
+html.ui-glass .topbar.g-compact .topbar-inner { min-height: 50px; }
+html.ui-glass .topbar.g-compact .nav-links a { font-size: .87rem; min-height: 40px; }
+html.ui-glass .topbar.g-compact .nav-actions > .tool { min-height: 38px; min-width: 38px; }
+html.ui-glass .topbar.g-compact .nav-actions > .btn { min-height: 38px; padding: 0 18px; font-size: .9rem; }
+html.ui-glass .topbar.g-bar-shrink, html.ui-glass .topbar.g-bar-grow { animation: none; }
+html.ui-glass .topbar.g-measure, html.ui-glass .topbar.g-measure * { transition: none !important; }
+@media (prefers-reduced-motion: reduce) { html.ui-glass .topbar, html.ui-glass .topbar * { transition-duration: 0s !important; } }
+@media (min-width: 961px) { html.ui-glass .topbar.g-compact .topbar-inner { gap: 16px; } }
