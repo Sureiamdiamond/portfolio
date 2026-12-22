@@ -137,7 +137,11 @@
         if (current && !current.offsetParent) return;
         drops.to(hover || current, hover || current, instant);
       }
-      function setActive(a) { links.forEach(function (l) { l.classList.toggle('g-active', l === a); }); current = a; update(); }
+      function setActive(a) {
+        links.forEach(function (l) { l.classList.toggle('g-active', l === a); }); current = a; update();
+        // On phones the tab row scrolls sideways: bring the active tab into the middle
+        if (a && nav.scrollWidth > nav.clientWidth + 2) nav.scrollTo({ left: a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2, behavior: reduce ? 'auto' : 'smooth' });
+      }
       links.forEach(function (a) {
         a.addEventListener('mouseenter', function () { hover = a; update(); });
         a.addEventListener('focus', function () { hover = a; update(); });
@@ -274,6 +278,19 @@
         // Width can't transition to fit-content, so measure the end width and animate between pixel values
         var wide = innerWidth > 960 && t.offsetParent !== null && !first && !calm;
         var w0 = wide ? t.getBoundingClientRect().width : 0;
+        var phone = innerWidth <= 760 && t.offsetParent !== null && !first && !calm;
+        if (phone) {
+          // Phones change layout (two rows to one), which can't transition: animate the height and fade the contents in
+          var h0 = t.getBoundingClientRect().height, inner = t.querySelector('.topbar-inner');
+          t.classList.toggle('g-compact', compact);
+          var h1 = t.getBoundingClientRect().height;
+          t.style.overflow = 'hidden'; t.style.height = h0 + 'px'; void t.offsetHeight;
+          t.style.transition = 'height .45s cubic-bezier(.22,1,.36,1), box-shadow .4s, background-color .4s';
+          t.style.height = h1 + 'px';
+          if (inner) { inner.classList.remove('g-fade'); void inner.offsetWidth; inner.classList.add('g-fade'); }
+          clearTimeout(t._gbt); t._gbt = setTimeout(function () { t.style.height = ''; t.style.overflow = ''; t.style.transition = ''; if (inner) inner.classList.remove('g-fade'); }, 500);
+          return;
+        }
         if (!wide) { t.classList.toggle('g-compact', compact); return; }
         // Measure the end width without transitions, then go back and let everything move together
         t.classList.add('g-measure'); t.style.width = '';

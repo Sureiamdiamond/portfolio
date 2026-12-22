@@ -446,3 +446,36 @@ html.ui-glass .topbar.g-measure, html.ui-glass .topbar.g-measure * { transition:
 @media (min-width: 961px) { html.ui-glass .topbar.g-compact .topbar-inner { gap: 16px; } }
 /* Keep the same layout rule in both states, so while the width shrinks the items slide in from the ends instead of jumping to the middle */
 @media (min-width: 961px) { html.ui-glass .topbar.g-compact .topbar-inner { justify-content: space-between; } }
+
+/* Phone top bar, redesigned.
+   Large (top of the page): row 1 = «پ» at the start, language / theme / contact at the end; row 2 = the tabs on a soft track.
+   Small (after scrolling): one slim row = «پ» + the tabs. The buttons fold away; glass.js animates the height and cross-fades. */
+@media (max-width: 760px) {
+  html.ui-glass .topbar-inner { padding: 6px 8px; row-gap: 6px; column-gap: 8px; }
+  html.ui-glass .nav-actions { width: 100%; gap: 6px; }
+  html.ui-glass .p-mark-top { position: static; margin-inline-end: auto; margin-inline-start: 6px; flex: none; }
+  html.ui-glass .nav-actions > .tool { min-height: 38px; min-width: 38px; }
+  html.ui-glass .nav-actions > .btn { min-height: 38px; padding: 0 16px; font-size: .86rem; }
+  html.ui-glass .nav-links { width: 100%; margin-inline: 0; padding: 3px; border-radius: 999px; justify-content: safe center;
+    background: color-mix(in srgb, var(--fg) 5%, transparent); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .06); }
+  html.ui-glass .nav-links a { min-height: 36px; padding: 0 11px; font-size: .86rem; }
+  html.ui-glass .g-goo-nav i, html.ui-glass .g-goo-nav b { border-radius: 999px; }
+
+  html.ui-glass .topbar.g-compact .topbar-inner { flex-wrap: nowrap; padding: 4px 6px; }
+  html.ui-glass .topbar.g-compact .nav-actions { width: auto; order: 0; flex: none; }
+  html.ui-glass .topbar.g-compact .nav-actions > :not(.p-mark-top) { display: none; }
+  html.ui-glass .topbar.g-compact .p-mark-top { margin-inline: 6px 2px; }
+  html.ui-glass .topbar.g-compact .nav-links { order: 1; flex: 1; min-width: 0; width: auto; justify-content: flex-start; background: none; box-shadow: none; padding: 0; }
+  html.ui-glass .topbar.g-compact .nav-links a { min-height: 38px; }
+  html.ui-glass .topbar .topbar-inner.g-fade { animation: g-fade-in .35s var(--g-smooth) both; }
+}
+@keyframes g-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@media (max-width: 760px) {
+  /* The slim bar sits over busy content: keep it frosted enough that text behind never reads through */
+  html.ui-glass .topbar.g-compact { background: rgba(248, 250, 255, .9); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); }
+  html.ui-glass[data-theme="dark"] .topbar.g-compact { background: rgba(12, 18, 34, .9); }
+  /* Tabs that run past the edge fade out, a hint that the row scrolls */
+  html.ui-glass .topbar.g-compact .nav-links { -webkit-mask-image: linear-gradient(to left, #000 85%, transparent); mask-image: linear-gradient(to left, #000 85%, transparent); }
+  html[dir="ltr"].ui-glass .topbar.g-compact .nav-links { -webkit-mask-image: linear-gradient(to right, #000 85%, transparent); mask-image: linear-gradient(to right, #000 85%, transparent); }
+}
+@media (max-width: 760px) and (prefers-color-scheme: dark) { html.ui-glass:not([data-theme="light"]) .topbar.g-compact { background: rgba(12, 18, 34, .9); } }
