@@ -153,6 +153,13 @@
         links.forEach(function (a) { io.observe(document.getElementById(a.getAttribute('href').slice(1))); });
       }
       addEventListener('resize', function () { update(true); });
+      // The tabs change size when the top bar shrinks or grows: keep the drop glued to the tab the whole way
+      if ('ResizeObserver' in window) {
+        var roT = 0;
+        new ResizeObserver(function () { update(true); clearTimeout(roT); roT = setTimeout(function () { update(true); }, 120); }).observe(nav);
+        links.forEach(function (a) { new ResizeObserver(function () { update(true); }).observe(a); });
+      }
+      nav.closest('.topbar') && nav.closest('.topbar').addEventListener('transitionend', function () { update(true); });
       new MutationObserver(function () { update(true); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
     });
 
