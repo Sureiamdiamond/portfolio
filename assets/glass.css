@@ -416,3 +416,14 @@ html.ui-glass .topbar.g-bar-shrink { animation: g-bar-shrink .45s var(--g-spring
 html.ui-glass .topbar.g-bar-grow { animation: g-bar-grow .45s var(--g-spring) both; }
 @media (prefers-reduced-motion: reduce) { html.ui-glass .topbar.g-bar-shrink, html.ui-glass .topbar.g-bar-grow { animation: none; } }
 html[data-motion="off"] .topbar.g-bar-shrink, html[data-motion="off"] .topbar.g-bar-grow { animation: none; }
+
+/* Compact bar: back to its earlier size, and it wraps its contents (no empty stretch between tabs and buttons) */
+@media (min-width: 961px) {
+  html.ui-glass .topbar.g-compact { zoom: .94; width: fit-content; max-width: calc(100% - 24px); }
+  html.ui-glass .topbar.g-compact .topbar-inner { justify-content: center; gap: 28px; }
+}
+@media (max-width: 960px) {
+  html.ui-glass .topbar.g-compact { zoom: .975; }
+}
+@keyframes g-bar-shrink { from { transform: scale(1.06); opacity: .9; } to { transform: none; opacity: 1; } }
+@keyframes g-bar-grow { from { transform: scale(.94); opacity: .9; } to { transform: none; opacity: 1; } }
