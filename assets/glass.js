@@ -280,15 +280,42 @@
         var w0 = wide ? t.getBoundingClientRect().width : 0;
         var phone = innerWidth <= 760 && t.offsetParent !== null && !first && !calm;
         if (phone) {
-          // Phones change layout (two rows to one), which can't transition: animate the height and fade the contents in
-          var h0 = t.getBoundingClientRect().height, inner = t.querySelector('.topbar-inner');
+          // Phones go from two rows to one, which CSS can't transition. FLIP: measure where «پ» and the tabs are,
+          // switch the layout, then slide them from their old place to the new one while the glass changes height.
+          var inner = t.querySelector('.topbar-inner');
+          var movers = [t.querySelector('.p-mark-top'), t.querySelector('.nav-links')].filter(Boolean);
+          var btns = Array.prototype.slice.call(t.querySelectorAll('.nav-actions > :not(.p-mark-top)'));
+          // A previous switch may still be mid-way: start from clean, current positions
+          clearTimeout(t._gbt); btns.forEach(function (b) { b.removeAttribute('style'); });
+          var h0 = t.getBoundingClientRect().height;
+          var r0 = movers.map(function (m) { return m.getBoundingClientRect(); });
+          var b0 = btns.map(function (b) { return b.getBoundingClientRect(); });
           t.classList.toggle('g-compact', compact);
+          // Going small: the buttons leave the layout, so hold each one where it was and fade it out quickly
+          if (compact) btns.forEach(function (b, k) {
+            var r = b0[k]; if (!r.width) return;
+            b.style.cssText += ';display:inline-flex;position:fixed;margin:0;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;box-sizing:border-box;white-space:nowrap;opacity:1;transition:none;pointer-events:none';
+          });
           var h1 = t.getBoundingClientRect().height;
-          t.style.overflow = 'hidden'; t.style.height = h0 + 'px'; void t.offsetHeight;
-          t.style.transition = 'height .45s cubic-bezier(.22,1,.36,1), box-shadow .4s, background-color .4s';
+          var ease = 'cubic-bezier(.22,1,.36,1)';
+          movers.forEach(function (m, k) {
+            var r1 = m.getBoundingClientRect();
+            m.style.transition = 'none';
+            m.style.transform = 'translate(' + (r0[k].left - r1.left) + 'px,' + (r0[k].top - r1.top) + 'px)';
+          });
+          if (!compact) btns.forEach(function (b) { b.style.transition = 'none'; b.style.opacity = '0'; b.style.transform = 'translateY(-8px) scale(.9)'; });
+          t.style.overflow = 'hidden'; t.style.height = h0 + 'px';
+          void t.offsetHeight;
+          t.style.transition = 'height .5s ' + ease + ', box-shadow .4s, background-color .4s';
           t.style.height = h1 + 'px';
-          if (inner) { inner.classList.remove('g-fade'); void inner.offsetWidth; inner.classList.add('g-fade'); }
-          clearTimeout(t._gbt); t._gbt = setTimeout(function () { t.style.height = ''; t.style.overflow = ''; t.style.transition = ''; if (inner) inner.classList.remove('g-fade'); }, 500);
+          movers.forEach(function (m) { m.style.transition = 'transform .5s ' + ease; m.style.transform = ''; });
+          if (compact) btns.forEach(function (b) { b.style.transition = 'opacity .16s ease, transform .3s ' + ease; b.style.opacity = '0'; b.style.transform = 'translateY(-6px) scale(.9)'; });
+          if (!compact) btns.forEach(function (b) { b.style.transition = 'opacity .35s ease .12s, transform .45s ' + ease + ' .08s'; b.style.opacity = ''; b.style.transform = ''; });
+          clearTimeout(t._gbt); t._gbt = setTimeout(function () {
+            t.style.height = ''; t.style.overflow = ''; t.style.transition = '';
+            movers.forEach(function (m) { m.style.transition = ''; m.style.transform = ''; });
+            btns.forEach(function (b) { b.removeAttribute('style'); });
+          }, 650);
           return;
         }
         if (!wide) { t.classList.toggle('g-compact', compact); return; }
