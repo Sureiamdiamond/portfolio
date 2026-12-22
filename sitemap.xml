@@ -1,27 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <!-- The portfolio: Persian (the default) at /, English at /?lang=en. Each language lists both. -->
   <url>
     <loc>https://parsabanitaba.ir/</loc>
-    <lastmod>2026-10-12</lastmod>
-    <xhtml:link rel="alternate" hreflang="en" href="https://parsabanitaba.ir/"/>
-    <xhtml:link rel="alternate" hreflang="fa" href="https://parsabanitaba.ir/?lang=fa"/>
+    <lastmod>2026-12-22</lastmod>
+    <xhtml:link rel="alternate" hreflang="fa" href="https://parsabanitaba.ir/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://parsabanitaba.ir/?lang=en"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://parsabanitaba.ir/"/>
   </url>
   <url>
-    <loc>https://parsabanitaba.ir/?lang=fa</loc>
-    <lastmod>2026-10-12</lastmod>
-    <xhtml:link rel="alternate" hreflang="en" href="https://parsabanitaba.ir/"/>
-    <xhtml:link rel="alternate" hreflang="fa" href="https://parsabanitaba.ir/?lang=fa"/>
+    <loc>https://parsabanitaba.ir/?lang=en</loc>
+    <lastmod>2026-12-22</lastmod>
+    <xhtml:link rel="alternate" hreflang="fa" href="https://parsabanitaba.ir/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://parsabanitaba.ir/?lang=en"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://parsabanitaba.ir/"/>
   </url>
-  <url>
-    <loc>https://parsabanitaba.ir/english/</loc>
-    <lastmod>2026-10-23</lastmod>
-  </url>
-  <url>
-    <loc>https://parsabanitaba.ir/printer/</loc>
-    <lastmod>2026-10-23</lastmod>
-  </url>
+  <!-- Standalone pages kept on the site -->
+  <url><loc>https://parsabanitaba.ir/slicer/</loc><lastmod>2026-10-23</lastmod></url>
+  <url><loc>https://parsabanitaba.ir/slides/fde-llm/</loc><lastmod>2026-11-11</lastmod></url>
+  <url><loc>https://parsabanitaba.ir/english/</loc><lastmod>2026-11-11</lastmod></url>
+  <url><loc>https://parsabanitaba.ir/persian/</loc><lastmod>2026-11-11</lastmod></url>
+  <url><loc>https://parsabanitaba.ir/printer/</loc><lastmod>2026-11-11</lastmod></url>
   <url><loc>https://parsabanitaba.ir/bambustudio/</loc><lastmod>2026-11-11</lastmod></url>
-  <url><loc>https://parsabanitaba.ir/persian/</loc><lastmod>2026-10-24</lastmod></url>
 </urlset>

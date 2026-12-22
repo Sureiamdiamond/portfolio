@@ -5,6 +5,22 @@ require __DIR__ . '/i18n.php';
 require_once __DIR__ . '/project_tree.php';
 
 $lang = current_lang();
+// One address per language, so search engines see one language per URL: Persian (the default) at /, English at /?lang=en.
+// Only plain visits are redirected; preview, edit and other links with extra parameters are left alone.
+$plainVisit = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && array_diff(array_keys($_GET), ['lang']) === [];
+if ($plainVisit && ($_GET['lang'] ?? null) === 'fa') {
+    // ?lang=fa saved the choice above; the Persian page itself lives at the bare address
+    header('Location: ' . strtok((string) ($_SERVER['REQUEST_URI'] ?? '/'), '?'), true, 302);
+    exit;
+}
+if (!isset($_GET['lang'])) {
+    // The bare address depends on the saved choice: caches must keep one copy per cookie
+    header('Vary: Cookie');
+    if ($plainVisit && $lang === 'en') {
+        header('Location: ?lang=en', true, 302);
+        exit;
+    }
+}
 $pdo = db();
 $profile = [];
 foreach ($pdo->query('SELECT k, v FROM profile') as $row) {
@@ -243,7 +259,7 @@ function render_pane(string $lang, array $shared): array {
           ?>
           <article class="card pcard"<?= ve_hidden_attr($p) ?> data-ve-id="<?= (int) $p['id'] ?>" style="<?= icon_zoom_style('project:' . (int) $p['id']) ?>" data-kind="<?= e($p['kind']) ?>" data-project="<?= e($p['title']) ?>">
             <?php if ($shots): ?>
-              <figure class="pcard-shot"><img src="<?= e($shots[0]) ?>" alt="" loading="lazy"></figure>
+              <figure class="pcard-shot"><img src="<?= e($shots[0]) ?>" alt="<?= e(loc($p, 'title', $lang)) ?>" loading="lazy"></figure>
             <?php endif; ?>
             <?= project_tile($p) ?>
             <h3<?= ve_text('projects', (int) $p['id'], 'title', $lang) ?>><?= e(loc($p, 'title', $lang)) ?></h3>
@@ -256,7 +272,7 @@ function render_pane(string $lang, array $shared): array {
               <ul class="pcard-tags"><?php foreach ($tags as $tag): ?><li><?= e($tag) ?></li><?php endforeach; ?></ul>
             <?php endif; ?>
             <?php if (count($shots) > 1): ?>
-              <ul class="pcard-shots"><?php foreach (array_slice($shots, 1) as $more): ?><li><img src="<?= e($more) ?>" alt="" loading="lazy"></li><?php endforeach; ?></ul>
+              <ul class="pcard-shots"><?php foreach (array_slice($shots, 1) as $more): ?><li><img src="<?= e($more) ?>" alt="<?= e(loc($p, 'title', $lang)) ?>" loading="lazy"></li><?php endforeach; ?></ul>
             <?php endif; ?>
             <?php if (count($options) === 1): ?>
               <a class="pcard-ext" href="<?= e($options[0][1]) ?>" target="_blank" rel="noopener"><?= e($options[0][0]) ?> <span class="arr" aria-hidden="true">→</span></a>
@@ -328,7 +344,7 @@ guest@parsa:~$ <span class="bin-caret">▌</span></pre>
     <div class="media-grid media-rows" data-ve-list="papers">
     <?php foreach ($papers as $paper): $files = json_decode((string) ($paper['files'] ?? ''), true) ?: []; ?>
       <article class="media-card"<?= ve_hidden_attr($paper) ?> data-ve-id="<?= (int) $paper['id'] ?>">
-        <div class="media-thumb"><?php if (!empty($paper['cover'])): ?><img class="media-cover" src="<?= e($paper['cover']) ?>" alt="" width="640" height="400" loading="lazy" decoding="async"><?php endif; ?></div>
+        <div class="media-thumb"><?php if (!empty($paper['cover'])): ?><img class="media-cover" src="<?= e($paper['cover']) ?>" alt="<?= e(loc($paper, 'title', $lang)) ?>" width="640" height="400" loading="lazy" decoding="async"><?php endif; ?></div>
         <div class="media-body">
           <h3><span<?= ve_text('papers', (int) $paper['id'], 'title', $lang) ?>><?= e(loc($paper, 'title', $lang)) ?></span><?php if (trim(($paper['venue'] ?? '') . ' ' . ($paper['year'] ?? '')) !== ''): ?> <span class="media-date"><?= e(trim(($paper['venue'] ?? '') . ' ' . ($paper['year'] ?? ''))) ?></span><?php endif; ?></h3>
           <?php
@@ -365,7 +381,7 @@ guest@parsa:~$ <span class="bin-caret">▌</span></pre>
     <div class="media-grid media-squares" data-ve-list="slides">
     <?php foreach ($slides as $s): ?>
       <article class="media-card"<?= ve_hidden_attr($s) ?> data-ve-id="<?= (int) $s['id'] ?>">
-        <div class="media-thumb"><?php if (!empty($s['cover'])): ?><img class="media-cover" src="<?= e($s['cover']) ?>" alt="" width="640" height="400" loading="lazy" decoding="async"><?php endif; ?></div>
+        <div class="media-thumb"><?php if (!empty($s['cover'])): ?><img class="media-cover" src="<?= e($s['cover']) ?>" alt="<?= e(loc($s, 'title', $lang)) ?>" width="640" height="400" loading="lazy" decoding="async"><?php endif; ?></div>
         <div class="media-body">
           <h3<?= ve_text('presentations', (int) $s['id'], 'title', $lang) ?>><?= e(loc($s, 'title', $lang)) ?></h3>
           <?php if (trim(($s['event'] ?? '') . ' ' . ($s['year'] ?? '')) !== ''): ?><p class="muted"><?= e(trim(($s['event'] ?? '') . ' ' . ($s['year'] ?? ''))) ?></p><?php endif; ?>
@@ -477,11 +493,36 @@ if (isset($chromeColors[$chromeMode])) {
 <?php
 // Search and sharing metadata. The site lives at the domain; each language has its own address.
 $siteUrl = 'https://parsabanitaba.ir';
-$pageUrl = $lang === 'fa' ? $siteUrl . '/?lang=fa' : $siteUrl . '/';
+$langUrls = ['fa' => $siteUrl . '/', 'en' => $siteUrl . '/?lang=en'];
+$pageUrl = $langUrls[$lang];
 $summary = trim(preg_replace('/\s+/u', ' ', strip_tags($about)));
 $description = $descs[$lang];
 $photoImage = $siteUrl . '/' . ($heroPhoto !== '' ? $heroPhoto : 'assets/img/portrait-cutout.png');
 $shareImage = $siteUrl . '/assets/img/share-1200x630.png?v=' . $assetVersion;
+// Structured data from the site's own content: skills, the current job, the universities and the published packages
+$knowsAbout = array_values(array_unique(array_map(fn($s) => $s['name'], array_filter(skill_items((string) ($profile['skills'] ?? ''), [], []), fn($s) => !$s['hidden']))));
+$worksFor = null;
+foreach ($experience as $job) {
+    if (preg_match('/now|present|اکنون|تاکنون/iu', (string) $job['period'])) {
+        $worksFor = array_filter(['@type' => 'Organization', 'name' => (string) $job['org'], 'url' => (string) ($job['website'] ?? '')]);
+        break;
+    }
+}
+$alumniOf = [];
+foreach ($education as $school) {
+    if (preg_match('/university|دانشگاه/iu', (string) $school['org'])) {
+        $alumniOf[] = array_filter(['@type' => 'CollegeOrUniversity', 'name' => (string) $school['org'], 'url' => (string) ($school['website'] ?? '')]);
+    }
+}
+$alumniOf = array_values(array_unique($alumniOf, SORT_REGULAR));
+$packageLinks = [];
+foreach ($projects as $proj) {
+    foreach (json_decode((string) ($proj['extra_links'] ?? ''), true) ?: [] as $link) {
+        if (is_array($link) && preg_match('#^https://pub\.dev/packages/#', (string) ($link['url'] ?? ''))) {
+            $packageLinks[] = (string) $link['url'];
+        }
+    }
+}
 $personData = [
     '@context' => 'https://schema.org',
     '@type' => 'Person',
@@ -492,19 +533,30 @@ $personData = [
     'url' => $siteUrl . '/',
     'image' => $photoImage,
     'email' => !empty($profile['email']) ? 'mailto:' . $profile['email'] : null,
-    'knowsAbout' => ['Flutter', 'Dart'],
+    'knowsAbout' => $knowsAbout ?: ['Flutter', 'Dart'],
+    'worksFor' => $worksFor,
+    'alumniOf' => $alumniOf ?: null,
     'address' => ['@type' => 'PostalAddress', 'addressLocality' => 'Tehran', 'addressCountry' => 'IR'],
-    'sameAs' => array_values(array_filter([$profile['github'] ?? '', $profile['linkedin'] ?? ''])),
+    'sameAs' => array_values(array_unique(array_filter([$profile['github'] ?? '', $profile['linkedin'] ?? '', ...$packageLinks]))),
 ];
 $personData = array_filter($personData, fn($v) => $v !== null && $v !== []);
+// Search engines read the page as a profile page about one person, inside the site
+$structuredData = [
+    '@context' => 'https://schema.org',
+    '@graph' => [
+        ['@type' => 'WebSite', '@id' => $siteUrl . '/#website', 'url' => $siteUrl . '/', 'name' => $lang === 'fa' ? 'پارسا بنی‌طباء' : 'Parsa Banitaba', 'inLanguage' => ['fa', 'en']],
+        ['@type' => 'ProfilePage', '@id' => $pageUrl . '#page', 'url' => $pageUrl, 'name' => $titles[$lang], 'inLanguage' => $lang, 'isPartOf' => ['@id' => $siteUrl . '/#website'], 'mainEntity' => ['@id' => $siteUrl . '/#person']],
+        ['@id' => $siteUrl . '/#person'] + array_diff_key($personData, ['@context' => true]),
+    ],
+];
 ?>
 <title><?= e($titles[$lang]) ?></title>
 <meta name="description" content="<?= e($description) ?>">
 <meta name="robots" content="<?= $isPreview || $editMode ? 'noindex, nofollow' : 'index, follow' ?>">
 <link rel="canonical" href="<?= e($pageUrl) ?>">
-<link rel="alternate" hreflang="en" href="<?= e($siteUrl . '/') ?>">
-<link rel="alternate" hreflang="fa" href="<?= e($siteUrl . '/?lang=fa') ?>">
-<link rel="alternate" hreflang="x-default" href="<?= e($siteUrl . '/') ?>">
+<link rel="alternate" hreflang="fa" href="<?= e($langUrls['fa']) ?>">
+<link rel="alternate" hreflang="en" href="<?= e($langUrls['en']) ?>">
+<link rel="alternate" hreflang="x-default" href="<?= e($langUrls['fa']) ?>">
 <meta property="og:type" content="profile">
 <meta property="og:site_name" content="<?= e($name) ?>">
 <meta property="og:title" content="<?= e($name) ?> · <?= e($headline) ?>">
@@ -525,7 +577,7 @@ $personData = array_filter($personData, fn($v) => $v !== null && $v !== []);
 <meta name="twitter:image:alt" content="<?= e($name) ?>">
 <link rel="icon" href="assets/img/favicon-32.png?v=<?= $assetVersion ?>" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png?v=<?= $assetVersion ?>">
-<script type="application/ld+json"><?= json_encode($personData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+<script type="application/ld+json"><?= json_encode($structuredData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
 <script>
   // Apply the saved theme before first paint to avoid a flash.
   try { var s = localStorage.getItem('theme'); if (s) document.documentElement.dataset.theme = s; } catch (e) {}
