@@ -467,7 +467,7 @@ html.ui-glass .topbar.g-measure, html.ui-glass .topbar.g-measure * { transition:
   html.ui-glass .topbar.g-compact .p-mark-top { margin-inline: 6px 2px; }
   html.ui-glass .topbar.g-compact .nav-links { order: 1; flex: 1; min-width: 0; width: auto; justify-content: flex-start; background: none; box-shadow: none; padding: 0; }
   html.ui-glass .topbar.g-compact .nav-links a { min-height: 38px; }
-  html.ui-glass .topbar .topbar-inner.g-fade { animation: g-fade-in .35s var(--g-smooth) both; }
+
 }
 @keyframes g-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @media (max-width: 760px) {
