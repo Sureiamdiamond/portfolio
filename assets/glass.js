@@ -256,18 +256,19 @@
       new MutationObserver(function () { setTimeout(lensAll, 60); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
     }
 
-    // Top bar: smaller while scrolling down, full size again when scrolling up or near the top
-    var lastY = scrollY, compact = false;
-    addEventListener('scroll', function () {
-      var y = scrollY, d = y - lastY;
-      if (Math.abs(d) < 6) return;
-      var want = d > 0 && y > 160;
-      if (want !== compact) {
-        compact = want;
-        document.querySelectorAll('.topbar').forEach(function (t) { t.classList.toggle('g-compact', compact); });
-      }
-      lastY = y;
-    }, { passive: true });
+    // Top bar: small as soon as the page leaves the top, full size again only back at the very top
+    var compact = null;
+    function barSize() {
+      var want = scrollY > 40;
+      if (want === compact) return;
+      var first = compact === null; compact = want;
+      document.querySelectorAll('.topbar').forEach(function (t) { t.classList.toggle('g-compact', compact);
+        if (first) return; t.classList.remove('g-bar-shrink', 'g-bar-grow'); void t.offsetWidth;
+        t.classList.add(compact ? 'g-bar-shrink' : 'g-bar-grow');
+        clearTimeout(t._gbt); t._gbt = setTimeout(function () { t.classList.remove('g-bar-shrink', 'g-bar-grow'); }, 500); });
+    }
+    addEventListener('scroll', barSize, { passive: true });
+    barSize();
 
     // Once a section's cards have arrived, they drop the entrance delay so hover and tilt respond at once
     if ('MutationObserver' in window) {
