@@ -42,10 +42,109 @@ function admin_account(array $config): array {
             return [
                 'username' => (string) ($saved['username'] ?? ADMIN_USERNAME),
                 'admin_hash' => (string) $saved['admin_hash'],
+                'totp_secret' => (string) ($saved['totp_secret'] ?? ''),
+                'totp_last' => (int) ($saved['totp_last'] ?? 0),
+                'recovery' => array_values(array_filter((array) ($saved['recovery'] ?? []), 'is_string')),
             ];
         }
     }
-    return ['username' => ADMIN_USERNAME, 'admin_hash' => (string) $config['admin_hash']];
+    return ['username' => ADMIN_USERNAME, 'admin_hash' => (string) $config['admin_hash'], 'totp_secret' => '', 'totp_last' => 0, 'recovery' => []];
+}
+
+/**
+ * Two-step login is on when a secret is saved. Escape hatch for a lost phone and lost recovery codes:
+ * in the host's File Manager create an empty file named 2fa-off in the data folder; the code step is then skipped until it is deleted.
+ */
+function totp_on(array $account): bool {
+    return $account['totp_secret'] !== '' && !is_file(DATA_DIR . '/2fa-off');
+}
+
+/** A new random secret in Base32 (160 bits), as authenticator apps expect it. */
+function totp_new_secret(): string {
+    $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    $bits = '';
+    foreach (str_split(random_bytes(20)) as $byte) {
+        $bits .= str_pad(decbin(ord($byte)), 8, '0', STR_PAD_LEFT);
+    }
+    $out = '';
+    foreach (str_split($bits, 5) as $chunk) {
+        $out .= $alphabet[bindec(str_pad($chunk, 5, '0'))];
+    }
+    return $out;
+}
+
+function base32_decode_secret(string $b32): string {
+    $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    $bits = '';
+    foreach (str_split(strtoupper(preg_replace('/[^A-Za-z2-7]/', '', $b32) ?? '')) as $ch) {
+        $bits .= str_pad(decbin((int) strpos($alphabet, $ch)), 5, '0', STR_PAD_LEFT);
+    }
+    $out = '';
+    foreach (str_split($bits, 8) as $byte) {
+        if (strlen($byte) === 8) {
+            $out .= chr(bindec($byte));
+        }
+    }
+    return $out;
+}
+
+/** The six-digit code for one 30-second step (RFC 6238, SHA-1, as Google Authenticator uses). */
+function totp_code(string $secret, int $step): string {
+    $hash = hash_hmac('sha1', pack('N2', 0, $step), base32_decode_secret($secret), true);
+    $offset = ord($hash[19]) & 0x0F;
+    $value = ((ord($hash[$offset]) & 0x7F) << 24) | (ord($hash[$offset + 1]) << 16) | (ord($hash[$offset + 2]) << 8) | ord($hash[$offset + 3]);
+    return str_pad((string) ($value % 1000000), 6, '0', STR_PAD_LEFT);
+}
+
+/** The step a typed code matches (this step, or one before or after for clock drift), only if newer than $last so a code works once. Null if none. */
+function totp_match(string $secret, string $typed, int $last): ?int {
+    $typed = preg_replace('/\D/', '', $typed) ?? '';
+    if (strlen($typed) !== 6) {
+        return null;
+    }
+    $now = intdiv(time(), 30);
+    foreach ([0, -1, 1] as $drift) {
+        $step = $now + $drift;
+        if ($step > $last && hash_equals(totp_code($secret, $step), $typed)) {
+            return $step;
+        }
+    }
+    return null;
+}
+
+/** Ten one-time recovery codes like ab12c-3de45. Returns [plain codes to show once, their hashes to store]. */
+function new_recovery_codes(): array {
+    $plain = [];
+    $hashes = [];
+    for ($i = 0; $i < 10; $i++) {
+        $raw = bin2hex(random_bytes(5));
+        $code = substr($raw, 0, 5) . '-' . substr($raw, 5);
+        $plain[] = $code;
+        $hashes[] = password_hash($code, PASSWORD_DEFAULT);
+    }
+    return [$plain, $hashes];
+}
+
+/** Checks a typed code as an app code or a recovery code. On success the account is saved (code used up) and true is returned. */
+function second_factor_ok(array $account, string $typed): bool {
+    if (($step = totp_match($account['totp_secret'], $typed, $account['totp_last'])) !== null) {
+        $account['totp_last'] = $step;
+        save_admin_account($account);
+        return true;
+    }
+    $clean = strtolower(preg_replace('/[^0-9a-fA-F]/', '', $typed) ?? '');
+    if (strlen($clean) === 10) {
+        $clean = substr($clean, 0, 5) . '-' . substr($clean, 5);
+        foreach ($account['recovery'] as $i => $hash) {
+            if (password_verify($clean, $hash)) {
+                unset($account['recovery'][$i]);
+                $account['recovery'] = array_values($account['recovery']);
+                save_admin_account($account);
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 /**
@@ -140,15 +239,25 @@ function send_site_backup(): void {
 }
 
 /** Stores the account in data/, which deploys never overwrite and the web cannot read. */
-function save_admin_account(string $username, string $hash): void {
+function save_admin_account(array $account): void {
     $file = DATA_DIR . '/admin_hash.php';
     $tmp = $file . '.tmp';
-    $body = "<?php\n// Written by the admin panel. Do not share this file.\nreturn ['username' => " . var_export($username, true)
-        . ", 'admin_hash' => " . var_export($hash, true) . "];\n";
+    $keep = [
+        'username' => (string) $account['username'],
+        'admin_hash' => (string) $account['admin_hash'],
+        'totp_secret' => (string) ($account['totp_secret'] ?? ''),
+        'totp_last' => (int) ($account['totp_last'] ?? 0),
+        'recovery' => array_values((array) ($account['recovery'] ?? [])),
+    ];
+    $body = "<?php\n// Written by the admin panel. Do not share this file.\nreturn " . var_export($keep, true) . ";\n";
     if (file_put_contents($tmp, $body, LOCK_EX) === false || !rename($tmp, $file)) {
         throw new RuntimeException(t('err.save_failed'));
     }
     @chmod($file, 0600);
+    // PHP's code cache could otherwise keep serving the old file for a while (old password, used codes)
+    if (function_exists('opcache_invalidate')) {
+        @opcache_invalidate($file, true);
+    }
 }
 
 /** Failed logins per IP: five wrong passwords block that IP for 15 minutes. */
@@ -319,8 +428,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $account = admin_account($config);
             $typed = strtolower(trim((string) ($_POST['username'] ?? '')));
             if (hash_equals(strtolower($account['username']), $typed) && password_verify((string) ($_POST['password'] ?? ''), $account['admin_hash'])) {
-                login_succeeded($ip);
                 session_regenerate_id(true);
+                if (totp_on($account)) {
+                    // Password is right; the code from the phone is asked next, within five minutes
+                    $_SESSION['pending_2fa'] = time();
+                    header('Location: index.php');
+                    exit;
+                }
+                login_succeeded($ip);
                 $_SESSION['auth'] = true;
                 $_SESSION['seen'] = time();
                 header('Location: index.php');
@@ -328,6 +443,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             login_failed($ip);
             $error = t('login.wrong');
+        } elseif (($_POST['action'] ?? '') === 'login_2fa' || ($_POST['action'] ?? '') === 'login_2fa_cancel') {
+            csrf_check();
+            $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+            $pendingOk = time() - (int) ($_SESSION['pending_2fa'] ?? 0) <= 300;
+            if ($_POST['action'] === 'login_2fa_cancel' || !$pendingOk) {
+                unset($_SESSION['pending_2fa']);
+                if (!$pendingOk && $_POST['action'] === 'login_2fa') {
+                    $error = t('tfa.expired');
+                } else {
+                    header('Location: index.php');
+                    exit;
+                }
+            } elseif (login_blocked($ip)) {
+                throw new RuntimeException(t('err.locked'));
+            } else {
+                usleep(300000);
+                if (second_factor_ok(admin_account($config), (string) ($_POST['code'] ?? ''))) {
+                    login_succeeded($ip);
+                    unset($_SESSION['pending_2fa']);
+                    session_regenerate_id(true);
+                    $_SESSION['auth'] = true;
+                    $_SESSION['seen'] = time();
+                    header('Location: index.php');
+                    exit;
+                }
+                login_failed($ip);
+                $error = t('tfa.wrong');
+            }
         } elseif (empty($_SESSION['auth'])) {
             http_response_code(403);
             exit(t('login.not_logged_in'));
@@ -358,10 +501,67 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!hash_equals($new, (string) ($_POST['repeat'] ?? ''))) {
                     throw new RuntimeException(t('err.pw_mismatch'));
                 }
-                save_admin_account($account['username'], password_hash($new, PASSWORD_DEFAULT));
+                $account['admin_hash'] = password_hash($new, PASSWORD_DEFAULT);
+                save_admin_account($account);
                 login_succeeded($ip);
                 session_regenerate_id(true);
                 header('Location: index.php?t=password&changed=1');
+                exit;
+            }
+
+            // Two-step login: start (new secret kept in the session until a code from the app confirms it), enable, disable, new recovery codes
+            if ($action === 'tfa_start') {
+                $_SESSION['tfa_setup'] = totp_new_secret();
+                header('Location: index.php?t=password#tfa');
+                exit;
+            }
+            if ($action === 'tfa_enable') {
+                $secret = (string) ($_SESSION['tfa_setup'] ?? '');
+                if ($secret === '') {
+                    throw new RuntimeException(t('tfa.setup_expired'));
+                }
+                $step = totp_match($secret, (string) ($_POST['code'] ?? ''), 0);
+                if ($step === null) {
+                    throw new RuntimeException(t('tfa.wrong'));
+                }
+                [$plain, $hashes] = new_recovery_codes();
+                $account = admin_account($config);
+                $account['totp_secret'] = $secret;
+                $account['totp_last'] = $step;
+                $account['recovery'] = $hashes;
+                save_admin_account($account);
+                unset($_SESSION['tfa_setup']);
+                $_SESSION['tfa_show_codes'] = $plain;
+                header('Location: index.php?t=password&tfa=on#tfa');
+                exit;
+            }
+            if ($action === 'tfa_disable' || $action === 'tfa_codes') {
+                $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+                if (login_blocked($ip)) {
+                    throw new RuntimeException(t('err.locked'));
+                }
+                $account = admin_account($config);
+                if (!password_verify((string) ($_POST['current'] ?? ''), $account['admin_hash'])) {
+                    login_failed($ip);
+                    throw new RuntimeException(t('err.wrong_current'));
+                }
+                if ($account['totp_secret'] !== '' && !second_factor_ok($account, (string) ($_POST['code'] ?? ''))) {
+                    login_failed($ip);
+                    throw new RuntimeException(t('tfa.wrong'));
+                }
+                $account = admin_account($config);
+                if ($action === 'tfa_disable') {
+                    $account['totp_secret'] = '';
+                    $account['totp_last'] = 0;
+                    $account['recovery'] = [];
+                    save_admin_account($account);
+                    header('Location: index.php?t=password&tfa=off#tfa');
+                    exit;
+                }
+                [$plain, $account['recovery']] = new_recovery_codes();
+                save_admin_account($account);
+                $_SESSION['tfa_show_codes'] = $plain;
+                header('Location: index.php?t=password&tfa=codes#tfa');
                 exit;
             }
 
@@ -428,7 +628,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!preg_match('/^[a-z0-9._-]{3,40}$/', $username)) {
                     throw new RuntimeException(t('err.username_format'));
                 }
-                save_admin_account($username, $account['admin_hash']);
+                $account['username'] = $username;
+                save_admin_account($account);
                 header('Location: index.php?t=password&renamed=1');
                 exit;
             }
@@ -982,6 +1183,16 @@ if ($loggedIn) {
     <h1><img src="../assets/img/admin/spider-logo.png" alt="<?= e(t('login.title')) ?>" width="147" height="192"></h1>
   </div>
   <?php if ($error): ?><div class="msg err"><?= e($error) ?></div><?php endif; ?>
+  <?php if (time() - (int) ($_SESSION['pending_2fa'] ?? 0) <= 300): ?>
+  <form method="post" autocomplete="off">
+    <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+    <input type="hidden" name="action" value="login_2fa">
+    <label for="code"><?= e(t('tfa.login_label')) ?></label>
+    <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" dir="ltr" maxlength="16" required autofocus>
+    <p class="muted"><?= e(t('tfa.login_hint')) ?></p>
+    <p><button type="submit"><?= e(t('login.submit')) ?></button> <button type="submit" name="action" value="login_2fa_cancel" formnovalidate class="ghost"><?= e(t('tfa.cancel')) ?></button></p>
+  </form>
+  <?php else: ?>
   <form method="post">
     <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
     <input type="hidden" name="action" value="login">
@@ -991,6 +1202,7 @@ if ($loggedIn) {
     <input id="pw" type="password" name="password" autocomplete="current-password" dir="ltr" required>
     <p><button type="submit"><?= e(t('login.submit')) ?></button></p>
   </form>
+  <?php endif; ?>
 <?php else: ?>
   <?php
   // Side menu (top bar with scrolling tabs on a phone). Each entry: tab key, label, icon path data.
@@ -1290,6 +1502,63 @@ if ($loggedIn) {
       <input id="us-current" type="password" name="current" autocomplete="current-password" required>
       <p><button type="submit"><?= e(t('password.username_submit')) ?></button></p>
     </form>
+    <?php
+    $tfaAccount = admin_account($config);
+    $tfaSetup = (string) ($_SESSION['tfa_setup'] ?? '');
+    $tfaCodes = $_SESSION['tfa_show_codes'] ?? null;
+    unset($_SESSION['tfa_show_codes']);
+    ?>
+    <section id="tfa" class="tfa">
+      <h2><?= e(t('tfa.heading')) ?></h2>
+      <?php if (($_GET['tfa'] ?? '') === 'off'): ?><div class="msg"><?= e(t('tfa.turned_off')) ?></div><?php endif; ?>
+      <?php if (is_array($tfaCodes)): ?>
+        <div class="msg"><?= e(t(($_GET['tfa'] ?? '') === 'codes' ? 'tfa.new_codes' : 'tfa.turned_on')) ?></div>
+        <p><strong><?= e(t('tfa.codes_save')) ?></strong></p>
+        <pre class="tfa-codes" dir="ltr"><?= e(implode("\n", $tfaCodes)) ?></pre>
+      <?php endif; ?>
+      <?php if ($tfaAccount['totp_secret'] !== ''): ?>
+        <p class="muted"><?= e(t('tfa.status_on', ['n' => count($tfaAccount['recovery'])])) ?></p>
+        <?php if (is_file(DATA_DIR . '/2fa-off')): ?><div class="msg err"><?= e(t('tfa.escape_active')) ?></div><?php endif; ?>
+        <form method="post" autocomplete="off">
+          <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+          <label for="tfa-pw"><?= e(t('password.current')) ?></label>
+          <input id="tfa-pw" type="password" name="current" autocomplete="current-password" required>
+          <label for="tfa-code"><?= e(t('tfa.code_or_recovery')) ?></label>
+          <input id="tfa-code" name="code" inputmode="numeric" autocomplete="one-time-code" dir="ltr" maxlength="16" required>
+          <p><button type="submit" name="action" value="tfa_codes"><?= e(t('tfa.regen')) ?></button> <button type="submit" name="action" value="tfa_disable" class="ghost"><?= e(t('tfa.disable')) ?></button></p>
+        </form>
+      <?php elseif ($tfaSetup !== ''): ?>
+        <?php $tfaUri = 'otpauth://totp/' . rawurlencode('parsabanitaba.ir:' . $tfaAccount['username']) . '?secret=' . $tfaSetup . '&issuer=' . rawurlencode('parsabanitaba.ir') . '&digits=6&period=30'; ?>
+        <p><?= e(t('tfa.step1')) ?></p>
+        <div class="tfa-qr" id="tfa-qr" data-uri="<?= e($tfaUri) ?>"></div>
+        <p class="muted"><?= e(t('tfa.manual')) ?> <code dir="ltr" class="tfa-key"><?= e(trim(chunk_split($tfaSetup, 4, ' '))) ?></code></p>
+        <form method="post" autocomplete="off">
+          <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="action" value="tfa_enable">
+          <label for="tfa-new"><?= e(t('tfa.step2')) ?></label>
+          <input id="tfa-new" name="code" inputmode="numeric" autocomplete="one-time-code" dir="ltr" maxlength="8" required>
+          <p><button type="submit"><?= e(t('tfa.enable')) ?></button></p>
+        </form>
+        <script src="qrcode.js"></script>
+        <script>
+          (() => {
+            const box = document.getElementById('tfa-qr');
+            if (!box || typeof qrcode !== 'function') return;
+            const qr = qrcode(0, 'M');
+            qr.addData(box.dataset.uri);
+            qr.make();
+            box.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 4, scalable: true });
+          })();
+        </script>
+      <?php else: ?>
+        <p class="muted"><?= e(t('tfa.intro')) ?></p>
+        <form method="post">
+          <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="action" value="tfa_start">
+          <p><button type="submit"><?= e(t('tfa.start')) ?></button></p>
+        </form>
+      <?php endif; ?>
+    </section>
   <?php elseif ($tab === 'profile'): ?>
     <div class="split">
     <form method="post" enctype="multipart/form-data">
