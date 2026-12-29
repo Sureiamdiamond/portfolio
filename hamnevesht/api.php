@@ -162,13 +162,16 @@ function sendResetMail(string $to, string $username, string $token): bool {
   $who = preg_match('/^[\p{L}\p{N}_-]{1,40}$/u', $username) ? $username : '';
   $lines = [
     'سلام،',
-    'برای حساب هم‌نوشت' . ($who !== '' ? " «{$who}»" : '') . ' رمز تازه خواسته شده است.',
-    'این لینک ۳۰ دقیقه اعتبار دارد و فقط یک بار کار می‌کند:',
+    'برای حساب هم‌نوشت' . ($who !== '' ? " «{$who}»" : '') . ' رمز موقت خواسته شده است.',
+    'رمز موقت تو:',
   ];
-  $end = 'اگر این درخواست از تو نبوده، این ایمیل را نادیده بگیر. رمزت عوض نمی‌شود.';
-  $text = implode("\n\n", $lines) . "\n\n" . $link . "\n\n" . $end . "\n";
+  $how = 'در صفحهٔ ورود، ایمیلت و همین رمز موقت را بنویس تا رمز تازه بسازی. یا دکمهٔ زیر را بزن.';
+  $end = 'این رمز ۳۰ دقیقه اعتبار دارد و یک بار کار می‌کند. اگر درخواست از تو نبوده، این ایمیل را نادیده بگیر. رمزت عوض نمی‌شود.';
+  $text = implode("\n\n", $lines) . "\n\n" . $token . "\n\n" . $how . "\n\n" . $link . "\n\n" . $end . "\n";
   $html = '<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;font-size:16px;line-height:1.9;color:#1b2a4a;max-width:480px">'
     . implode('', array_map(fn($l) => '<p>' . htmlspecialchars($l) . '</p>', $lines))
+    . '<p dir="ltr" style="font-family:monospace;font-size:26px;letter-spacing:3px;background:#eef2fc;border-radius:10px;padding:12px 16px;text-align:center">' . $token . '</p>'
+    . '<p>' . $how . '</p>'
     . '<p><a href="' . $link . '" style="display:inline-block;background:#1f3fae;color:#ffffff;padding:10px 22px;border-radius:10px;text-decoration:none">انتخاب رمز تازه</a></p>'
     . '<p style="font-size:14px;color:#5b6680">' . $end . '</p></div>';
   $from = resetMailFrom();
@@ -183,11 +186,19 @@ function sendResetMail(string $to, string $username, string $token): bool {
   ];
   return mail(
     $to,
-    '=?UTF-8?B?' . base64_encode('رمز تازه برای هم‌نوشت') . '?=',
+    '=?UTF-8?B?' . base64_encode('رمز موقت هم‌نوشت') . '?=',
     $part('text/plain', $text) . $part('text/html', $html) . "--{$boundary}--\r\n",
     $headers,
     '-f' . $from
   );
+}
+
+// Easy to type from a mail: no 0/O or 1/l/I. About 57 bits.
+function temporaryPassword(): string {
+  $abc = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  $out = '';
+  for ($i = 0; $i < 10; $i++) $out .= $abc[random_int(0, strlen($abc) - 1)];
+  return $out;
 }
 
 // Answers the browser first, so the reply takes the same time whether or not the account exists.
@@ -240,6 +251,9 @@ if ($action === 'signup' && $method === 'POST') {
   if (!$validId) {
     respond(['ok' => false, 'error' => 'نام کاربری فقط با حروف انگلیسی، عدد و . _ - باشد (۳ تا ۳۰ کاراکتر)، یا یک ایمیل درست بنویس.'], 400);
   }
+  if (!preg_match('/[A-Z]/', $password) || !preg_match('/[a-z]/', $password)) {
+    respond(['ok' => false, 'error' => 'رمز عبور باید حداقل ۶ کاراکتر و شامل یک حرف بزرگ و یک حرف کوچک انگلیسی باشد.'], 400);
+  }
   $email = cleanEmail($body['email'] ?? '');
   if ($email === null) respond(['ok' => false, 'error' => 'این ایمیل درست به نظر نمی‌رسد.'], 400);
   ensureResetSchema($pdo);
@@ -284,6 +298,12 @@ if ($action === 'login' && $method === 'POST') {
   $user = $stmt->fetch();
 
   if (!$user || !password_verify($password, $user['password_hash'])) {
+    // The emailed temporary password doesn't sign in: it only opens "choose a new password".
+    ensureResetSchema($pdo);
+    $temp = $pdo->prepare('SELECT r.id FROM hamghalam_resets r JOIN hamghalam_users u ON u.id = r.user_id
+      WHERE r.token_hash = ? AND r.created_at > ? AND (u.identifier = ? OR u.email = ?)');
+    $temp->execute([hash('sha256', $password), time() - RESET_TTL, $identifier, $identifier]);
+    if ($temp->fetch()) respond(['ok' => true, 'mustReset' => true]);
     respond(['ok' => false, 'error' => 'نام کاربری یا رمز عبور اشتباه است.'], 401);
   }
 
@@ -298,8 +318,8 @@ if ($action === 'login' && $method === 'POST') {
 }
 
 if ($action === 'request_reset' && $method === 'POST') {
-  $who = mb_strtolower(trim((string)(readJsonBody()['identifier'] ?? '')));
-  if ($who === '') respond(['ok' => false, 'error' => 'نام کاربری یا ایمیلت را بنویس.'], 400);
+  $who = cleanEmail(readJsonBody()['identifier'] ?? '');
+  if (!$who) respond(['ok' => false, 'error' => 'یک ایمیل درست بنویس.'], 400);
   ensureResetSchema($pdo);
 
   $now = time();
@@ -323,7 +343,7 @@ if ($action === 'request_reset' && $method === 'POST') {
     $to = $user['email'] !== '' ? $user['email'] : (cleanEmail($user['identifier']) ?: '');
     $perUser->execute([$user['id'], $now - 3600]);
     if ($to === '' || (int)$perUser->fetchColumn() >= RESET_MAX_PER_USER) continue;
-    $token = bin2hex(random_bytes(32));
+    $token = temporaryPassword();
     $log->execute([$user['id'], hash('sha256', $token), $ip, $now]);
     if (!sendResetMail($to, $user['identifier'], $token)) error_log('hamnevesht: reset mail was not accepted for sending');
     $sent++;
@@ -494,7 +514,7 @@ if ($action === 'leaderboard') {
   $sql = 'SELECT u.id, u.name, u.avatar,
       COALESCE(SUM(r.my_words), 0) AS total_words,
       COUNT(r.id) AS matches,
-      COALESCE(SUM(CASE WHEN r.status IN ("won", "left_won") THEN 1 ELSE 0 END), 0) AS wins
+      COALESCE(SUM(CASE WHEN r.status IN ("won", "left_won", "past_won") THEN 1 ELSE 0 END), 0) AS wins
     FROM hamghalam_users u
     LEFT JOIN hamghalam_rooms r ON r.user_id = u.id
     GROUP BY u.id, u.name, u.avatar
@@ -522,6 +542,9 @@ if ($action === 'publish_story' && $method === 'POST') {
   if ($title === '' || $content === '') {
     respond(['ok' => false, 'error' => 'عنوان و متن داستان برای انتشار الزامی است.'], 400);
   }
+  $same = $pdo->prepare('SELECT id FROM hamghalam_gallery WHERE author_name = ? AND title = ? AND content = ? LIMIT 1');
+  $same->execute([$authorName, $title, $content]);
+  if ($found = $same->fetchColumn()) respond(['ok' => true, 'id' => (int)$found]);
   $now = (int)(microtime(true) * 1000);
   $stmt = $pdo->prepare('INSERT INTO hamghalam_gallery (user_id, author_name, author_avatar, title, topic, content, word_count, likes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)');
   $stmt->execute([currentUserId(), $authorName, $authorAvatar, $title, $topic, $content, $wordCount, $now]);
@@ -533,8 +556,11 @@ if ($action === 'like_story' && $method === 'POST') {
   $b = readJsonBody();
   $id = (int)($b['id'] ?? 0);
   if ($id <= 0) respond(['ok' => false, 'error' => 'شناسه نامعتبر است.'], 400);
-  $stmt = $pdo->prepare('UPDATE hamghalam_gallery SET likes = likes + 1 WHERE id = ?');
-  $stmt->execute([$id]);
+  if (empty($_SESSION['liked'][$id])) {
+    $stmt = $pdo->prepare('UPDATE hamghalam_gallery SET likes = likes + 1 WHERE id = ?');
+    $stmt->execute([$id]);
+    $_SESSION['liked'][$id] = true;
+  }
   $get = $pdo->prepare('SELECT likes FROM hamghalam_gallery WHERE id = ?');
   $get->execute([$id]);
   $row = $get->fetch();

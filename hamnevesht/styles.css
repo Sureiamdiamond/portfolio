@@ -1775,3 +1775,12 @@ body[data-view="arena"] .site-header { position: static; }
 
 /* "I forgot my password", right under the password field */
 .forgot-link { align-self: flex-start; margin-top: -0.55rem; padding: 0.25rem 0; background: none; border: 0; color: var(--accent); font: inherit; font-size: 0.86rem; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+.auth-tabs[hidden] { display: none; }
+.auth-tabs[hidden] + .auth-title { padding-inline-end: 56px; }
+/* The notice sits at the bottom so it never covers the race buttons */
+.done-pop { top: auto; bottom: 90px; }
+.creative-badge { display: inline-block; margin-bottom: 0.45rem; padding: 0.15rem 0.6rem; border-radius: 999px; background: #e2470f; color: #fff; font-size: 0.8rem; font-weight: 700; }
+.gallery-story-body { cursor: pointer; }
+.gallery-story-body.is-open { max-height: none; }
+@media (max-width: 720px) { .arena-top-actions { flex-wrap: wrap; overflow: visible; } }

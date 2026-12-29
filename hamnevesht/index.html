@@ -10,10 +10,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=29">
+  <link rel="stylesheet" href="styles.css?v=30">
   <script src="peerjs.min.js?v=1.5.4" defer></script>
   <script src="book-pdf.js?v=1" defer></script>
-  <script src="app.js?v=29" defer></script>
+  <script src="app.js?v=30" defer></script>
 </head>
 <body data-view="lobby" data-auth="guest">
   <header class="site-header">
@@ -515,6 +515,7 @@
 
       <div id="story-showcase-wrap" class="story-showcase-wrap" hidden>
         <h4>📖 خواندن داستان‌ها و رأی خلاقیت</h4>
+        <p class="field-hint">برنده را تعداد کلمات مشخص می‌کند. رأی ستاره‌ای «خلاق‌ترین داستان» را انتخاب می‌کند.</p>
         <div id="story-showcase-list" class="story-showcase-list"></div>
       </div>
 
@@ -588,10 +589,10 @@
       <!-- Ask for a reset link -->
       <form id="forgot-form" class="stack-form auth-form" hidden>
         <label class="field">
-          <span data-i18n="lbl_identifier">نام کاربری یا ایمیل</span>
-          <input type="text" id="forgot-identifier" data-i18n-placeholder="ph_identifier" placeholder="نام کاربری یا ایمیل خود را وارد کنید" required autocomplete="username" dir="ltr">
+          <span data-i18n="lbl_email_only">ایمیل</span>
+          <input type="email" id="forgot-identifier" placeholder="name@example.com" required maxlength="190" autocomplete="email" dir="ltr">
         </label>
-        <button type="submit" class="btn btn-primary btn-lg" data-i18n="forgot_send">فرستادن لینک</button>
+        <button type="submit" class="btn btn-primary btn-lg" data-i18n="forgot_send">فرستادن رمز موقت</button>
         <button type="button" class="btn btn-ghost" data-auth-back data-i18n="forgot_back">بازگشت به ورود</button>
       </form>
 

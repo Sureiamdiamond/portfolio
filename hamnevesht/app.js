@@ -13,7 +13,7 @@ const ACHIEVEMENTS = [
   { id: "first_profile", icon: "🪶", title: "اولین گام", desc: "پروفایل نویسندگی خودت را ساختی", check: (p, h) => Boolean(p && p.name) },
   { id: "words_100", icon: "✍️", title: "شروع داستان", desc: "حداقل ۱۰۰ کلمه در مجموع نوشتی", check: (_, h) => sumHistoryWords(h) >= 100 },
   { id: "words_500_single", icon: "📖", title: "قلم روان", desc: "۵۰۰ کلمه یا بیشتر در یک کتاب نوشتی", check: (_, h) => h.some((r) => (r.myWords || 0) >= 500) },
-  { id: "first_win", icon: "🏆", title: "اولین پیروزی", desc: "برنده یک مسابقه دو نفره شدی", check: (_, h) => h.some((r) => r.status === "won" || r.status === "left_won") },
+  { id: "first_win", icon: "🏆", title: "اولین پیروزی", desc: "برنده یک مسابقه دو نفره شدی", check: (_, h) => h.some(isWin) },
   { id: "chapters_3", icon: "📑", title: "فصل‌ساز", desc: "کتابی با حداقل ۳ فصل نوشتی", check: (_, h) => h.some((r) => (r.chapters?.length || 0) >= 3) },
   { id: "words_2000", icon: "🔥", title: "نویسنده پرکار", desc: "مجموع کلماتت به ۲۰۰۰ کلمه رسید", check: (_, h) => sumHistoryWords(h) >= 2000 },
   { id: "marathon", icon: "🌙", title: "ماراتن نویسندگی", desc: "مسابقه‌ای با زمان ۱ ساعت یا بیشتر ساختی", check: (_, h) => h.some((r) => (r.durationMin || 0) >= 60) },
@@ -104,7 +104,10 @@ const state = {
   usedTwist: false,
   twistCooldownUntil: 0,
   doneSeen: new Set(),
+  winnerId: null,
+  winnerShown: null,
   joining: false,
+  hostLost: false,
   twistCooldownTimer: null
 };
 
@@ -324,7 +327,10 @@ function countWords(text) {
 }
 
 function getTotalWords() {
-  return state.chapters.reduce((sum, ch) => sum + countWords(ch.content), 0);
+  const total = state.chapters.reduce((sum, ch) => sum + countWords(ch.content), 0);
+  // The paper template's headings and hints aren't something the writer wrote
+  const given = state.writingMode === "scientific" ? countWords(SCIENTIFIC_TEMPLATE) : 0;
+  return Math.max(0, total - given);
 }
 
 function generateRoomCode() {
@@ -526,7 +532,7 @@ function renderProfileView() {
   const profile = loadProfile();
   const history = loadHistory();
   const totalWords = sumHistoryWords(history);
-  const wins = history.filter((h) => h.status === "won" || h.status === "left_won").length;
+  const wins = history.filter(isWin).length;
   const unlockedIds = ACHIEVEMENTS.filter((a) => a.check(profile, history)).map((a) => a.id);
 
   selectedAvatar = profile?.avatar || AVATARS[0];
@@ -593,7 +599,10 @@ function renderProfileView() {
       lost: { text: "پایان‌یافته", cls: "" },
       tie: { text: "مساوی 🤝", cls: "" },
       left: { text: "از اتاق خارج شدی", cls: "" },
-      left_won: { text: "برنده 🏆 · خارج شدی", cls: "won" }
+      left_won: { text: "برنده 🏆 · خارج شدی", cls: "won" },
+      closed: { text: "اتاق بسته شد", cls: "" },
+      past: { text: "دور قبلی", cls: "" },
+      past_won: { text: "برنده 🏆 · دور قبلی", cls: "won" }
     };
     const st = statusMap[item.status] || statusMap.active;
     const dateStr = item.updatedAt ? new Date(item.updatedAt).toLocaleDateString("fa-IR") : "";
@@ -653,6 +662,11 @@ function saveRoomSession(statusOverride) {
       activeChapterId: state.activeChapterId,
       myWords: getTotalWords(),
       oppWords: state.oppWords,
+      writingMode: state.writingMode,
+      microWords: state.microWords,
+      maxPlayers: state.maxPlayers,
+      winnerId: state.winnerId,
+      myDone: state.myDone,
       status: statusOverride || prev?.status || "active",
       updatedAt: Date.now()
     };
@@ -678,6 +692,8 @@ function loadRoomSession(code) {
       try {
         const local = JSON.parse(localStorage.getItem(roomStorageKey(code)));
         if (local && local.updatedAt > found.updatedAt) return local;
+        // The server doesn't store everything (writing mode, "done"): keep those from this browser.
+        if (local) return { ...local, ...found };
       } catch {}
       return found;
     }
@@ -690,11 +706,32 @@ function loadRoomSession(code) {
   }
 }
 
-const hasLeft = (item) => item?.status === "left" || item?.status === "left_won";
+const hasLeft = (item) => ["left", "left_won", "closed", "past", "past_won"].includes(item?.status);
+const isWin = (item) => ["won", "left_won", "past_won"].includes(item.status);
 
 // The newest room you haven't left
 function latestRoom() {
   return loadHistory().filter((h) => !hasLeft(h)).sort((x, y) => (y.updatedAt || 0) - (x.updatedAt || 0))[0] || null;
+}
+
+// Writes one history record here and on the server, replacing any save still waiting.
+function storeRecord(record) {
+  if (pendingRoomSave?.roomCode === record.roomCode) {
+    clearTimeout(remoteSaveTimer);
+    pendingRoomSave = null;
+  }
+  try { localStorage.setItem(roomStorageKey(record.roomCode), JSON.stringify(record)); } catch {}
+  upsertHistoryRecord(record);
+  if (remoteAuth.enabled && remoteAuth.user) apiRequest("save_room", record).catch(() => {});
+}
+
+// A new round in the same room would write over the last one: keep that as its own entry.
+function archiveFinishedRound() {
+  if (state.mode === "demo") return;
+  const prev = loadRoomSession(state.roomCode);
+  if (!prev || !["won", "lost", "tie"].includes(prev.status)) return;
+  if (!(prev.chapters || []).some((c) => (c.content || "").trim())) return;
+  storeRecord({ ...prev, roomCode: `${state.roomCode}-R${Date.now() % 1000000}`, matchStarted: false, status: prev.status === "won" ? "past_won" : "past" });
 }
 
 function leaveRoomForGood(code, after) {
@@ -706,10 +743,7 @@ function leaveRoomForGood(code, after) {
     onConfirm: () => {
       const item = loadRoomSession(code);
       if (!item) return;
-      const snapshot = { ...item, status: item.status === "won" ? "left_won" : "left", updatedAt: Date.now() };
-      try { localStorage.setItem(roomStorageKey(code), JSON.stringify(snapshot)); } catch {}
-      upsertHistoryRecord(snapshot);
-      if (remoteAuth.enabled && remoteAuth.user) apiRequest("save_room", snapshot).catch(() => {});
+      storeRecord({ ...item, status: item.status === "won" ? "left_won" : "left", updatedAt: Date.now() });
       if (localStorage.getItem(userKey("last_room")) === code) localStorage.removeItem(userKey("last_room"));
       after();
       showToast(I18N[currentLang].left_toast);
@@ -760,11 +794,15 @@ function connectAsHost() {
 
     hostConnections.set(incomingConn.peer, incomingConn);
     incomingConn.on("data", (data) => {
+      if (data?.type === "ping") {
+        try { incomingConn.send({ type: "pong" }); } catch {}
+        return;
+      }
       if (data && data.playerId) {
         incomingConn._playerId = data.playerId;
       }
       handleIncomingMessage(data);
-      if (data?.type === "story_share" || data?.type === "story_vote") {
+      if (["story_share", "story_vote", "chat_message", "plot_twist"].includes(data?.type)) {
         for (const other of hostConnections.values()) {
           if (other !== incomingConn && other.open) {
             try { other.send(data); } catch {}
@@ -820,21 +858,51 @@ function connectAsGuest() {
 
   peer.on("open", () => {
     conn = peer.connect(peerIdForRoom(state.roomCode), { reliable: true });
+    const link = conn;
+    const generation = netGeneration;
     conn.on("open", () => {
+      state.hostLost = false;
       setConnectionPill(`متصل به ${state.roomCode}`);
       sendPeerMessage({
         type: "guest_hello",
         playerId: state.myPlayerId,
         guestName: state.myName,
         avatar: getMyAvatar(),
-        wordCount: state.myWords
+        wordCount: state.myWords,
+        isDone: state.myDone
       });
     });
-    conn.on("data", handleIncomingMessage);
+    let heard = Date.now();
+    let asked = 0;
+    conn.on("data", (data) => {
+      heard = Date.now();
+      if (data?.type !== "pong") handleIncomingMessage(data);
+    });
+    // A refreshed or vanished host doesn't always close the link: ask, and reconnect if nothing answers.
+    const beat = setInterval(() => {
+      if (generation !== netGeneration || link !== conn) {
+        clearInterval(beat);
+        return;
+      }
+      if (!link.open) return;
+      if (asked > heard && Date.now() - asked > 8000) {
+        clearInterval(beat);
+        lostHost();
+        scheduleReconnect();
+        return;
+      }
+      if (asked <= heard) {
+        asked = Date.now();
+        try { link.send({ type: "ping" }); } catch {}
+      }
+    }, 4000);
     conn.on("close", () => {
+      // We closed it ourselves (left the room, or already reconnecting)
+      if (generation !== netGeneration || link !== conn) return;
       state.oppConnected = false;
       updatePlayersUI();
-      showToast("اتصال با میزبان قطع شد.");
+      lostHost();
+      scheduleReconnect();
     });
   });
 
@@ -843,9 +911,16 @@ function connectAsGuest() {
       if (err?.type === "peer-unavailable") joinFailed("join_missing");
       return;
     }
-    setConnectionPill(`اتاق ${state.roomCode} (در انتظار میزبان)`);
-    if (err?.type === "peer-unavailable") showToast(I18N[currentLang].host_offline);
+    if (state.mode !== "guest") return;
+    lostHost();
+    scheduleReconnect();
   });
+}
+
+function lostHost() {
+  setConnectionPill(`اتاق ${state.roomCode} (در انتظار میزبان)`);
+  if (!state.hostLost) showToast(I18N[currentLang].host_offline);
+  state.hostLost = true;
 }
 
 function broadcastRoomSync() {
@@ -861,6 +936,7 @@ function broadcastRoomSync() {
     maxPlayers: state.maxPlayers,
     matchStarted: state.matchStarted,
     endTime: state.endTime,
+    winnerId: state.winnerId,
     players: state.players
   });
 }
@@ -887,6 +963,10 @@ function resumeSavedRoom(code, newName) {
   state.maxPlayers = saved.maxPlayers || 4;
   state.selectedTopic = saved.selectedTopic || TOPICS[0].title;
   state.wordGoal = saved.wordGoal || 500;
+  state.writingMode = saved.writingMode || state.writingMode;
+  state.microWords = saved.microWords || state.microWords;
+  state.winnerId = saved.winnerId || null;
+  state.winnerShown = state.winnerId;
   state.durationMin = saved.durationMin || 15;
   state.matchStarted = Boolean(saved.matchStarted);
   state.endTime = saved.endTime || null;
@@ -914,6 +994,7 @@ function resumeSavedRoom(code, newName) {
 
   if (state.matchStarted) {
     launchArena(true);
+    if (saved.myDone && state.mode === "guest") setMyDone(true);
     showToast(`به اتاق ${state.roomCode} برگشتی! متنت بازیابی شد.`);
   } else {
     enterRoomUI();
@@ -953,7 +1034,31 @@ function setupBroadcastChannel(code) {
   };
 }
 
+let netGeneration = 0;
+let reconnectTimer = null;
+
+function scheduleReconnect() {
+  const generation = netGeneration;
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(() => {
+    if (generation !== netGeneration || state.mode !== "guest") return;
+    const old = peer;
+    peer = null;
+    conn = null;
+    try { old?.destroy(); } catch {}
+    connectAsGuest();
+  }, 3000);
+}
+
+// Tell the others right away when this page is closed or refreshed
+window.addEventListener("pagehide", (e) => {
+  if (!e.persisted) { try { peer?.destroy(); } catch {} }
+});
+
 function cleanupNetwork() {
+  netGeneration += 1;
+  clearTimeout(reconnectTimer);
+  state.hostLost = false;
   stopJoining();
   for (const c of hostConnections.values()) {
     try { c.close(); } catch {}
@@ -1018,10 +1123,16 @@ document.getElementById("join-room-form").addEventListener("submit", (e) => {
   }
   const name = document.getElementById("guest-name").value.trim();
   const code = normalizeCode(document.getElementById("join-code").value);
-  if (!name || !code) return;
+  if (!name || !code) {
+    const box = document.getElementById("join-error");
+    box.textContent = I18N[currentLang].join_blank;
+    box.hidden = false;
+    return;
+  }
 
   // A room you were in before keeps your text: never start it over.
-  if (loadRoomSession(code)) {
+  const before = loadRoomSession(code);
+  if (before && before.status !== "closed") {
     resumeSavedRoom(code, name);
     return;
   }
@@ -1137,10 +1248,14 @@ function handleIncomingMessage(msg) {
       leaveToLobby();
       break;
 
-    case "room_closed":
+    case "room_closed": {
+      // Keep the text in history, but there's no room to go back to
+      const record = loadRoomSession(state.roomCode);
+      if (record) storeRecord({ ...record, chapters: state.chapters, matchStarted: false, status: "closed", updatedAt: Date.now() });
       showToast(currentLang === "en" ? "The host closed this room." : "میزبان این اتاق را به‌صورت کامل بست.");
       leaveToLobby();
       break;
+    }
 
     case "chat_message":
       appendChatMessage(msg.author || "نویسنده", msg.text || "", false);
@@ -1197,6 +1312,7 @@ function handleIncomingMessage(msg) {
           avatar: msg.avatar || "📖",
           words: Number(msg.wordCount) || 0,
           isTyping: false,
+          isDone: Boolean(msg.isDone),
           isHost: false,
           connected: true
         });
@@ -1217,6 +1333,7 @@ function handleIncomingMessage(msg) {
         state.microWords = msg.microWords || state.microWords;
         state.maxPlayers = msg.maxPlayers || state.maxPlayers;
         if (msg.endTime) state.endTime = msg.endTime;
+        if (msg.matchStarted) state.winnerId = msg.winnerId || null;
         if (Array.isArray(msg.players) && msg.players.length > 0) {
           state.players = msg.players;
           const opps = getOpponents().filter((p) => p.connected);
@@ -1276,6 +1393,7 @@ function handleIncomingMessage(msg) {
       // Only the host can end the race for everyone
       if (state.mode !== "guest" || msg.sender !== "host") break;
       if (Array.isArray(msg.players)) state.players = msg.players;
+      state.winnerId = msg.winnerId || state.winnerId;
       updateOpponentUI();
       openResultModal("پایان مسابقه اعلام شد!");
       break;
@@ -1396,6 +1514,12 @@ function syncRoomSettings() {
 }
 
 document.getElementById("setting-max-players").addEventListener("change", (e) => {
+  const inRoom = state.players.filter((p) => p.connected).length;
+  if (Number(e.target.value) < inRoom) {
+    e.target.value = String(state.maxPlayers);
+    showToast(I18N[currentLang].too_many.replace("{n}", inRoom));
+    return;
+  }
   state.maxPlayers = Number(e.target.value);
   updatePlayersUI();
   syncRoomSettings();
@@ -1609,6 +1733,8 @@ function switchAuthTab(tab) {
   document.getElementById("tab-login").setAttribute("aria-selected", String(isLogin));
   document.getElementById("tab-signup").setAttribute("aria-selected", String(tab === "signup"));
   for (const [name, id] of Object.entries(AUTH_PANES)) document.getElementById(id).hidden = name !== tab;
+  // Recovering a password is its own screen: no log in / sign up tabs there.
+  document.querySelector(".auth-tabs").hidden = !isLogin && tab !== "signup";
   authErrorEl.hidden = true;
   const [title, sub] = {
     login: ["ورود به حساب هم‌نوشت", "برای دسترسی به پروفایل، تاریخچه کتاب‌ها و اچیومنت‌ها وارد شو."],
@@ -1637,8 +1763,21 @@ function openAuthModal(tab = "login") {
   if (!authModal.open) authModal.showModal();
 }
 
+const AUTH_EN = {
+  "نام کاربری یا رمز عبور اشتباه است.": "Wrong username or password.",
+  "رمز عبور اشتباه است.": "Wrong password.",
+  "حسابی با این نام کاربری یا ایمیل پیدا نشد.": "No account with that username or email.",
+  "این نام کاربری یا ایمیل قبلاً ثبت شده است. از تب «ورود» وارد شو.": "That username or email is taken. Use the Log in tab.",
+  "رمز عبور باید حداقل ۶ کاراکتر و شامل یک حرف بزرگ و یک حرف کوچک انگلیسی باشد.": "Passwords need 6+ characters with an uppercase and a lowercase English letter.",
+  "این ایمیل درست به نظر نمی‌رسد.": "That email doesn't look right.",
+  "یک ایمیل درست بنویس.": "Enter a valid email.",
+  "این لینک منقضی شده یا قبلاً استفاده شده است. یک لینک تازه بگیر.": "This has expired or was already used. Ask for a new one.",
+  "درخواست‌ها زیاد شد. یک ساعت دیگر دوباره امتحان کن.": "Too many requests. Try again in an hour."
+};
+authModal.addEventListener("input", () => { authErrorEl.hidden = true; });
+
 function showAuthError(msg) {
-  authErrorEl.textContent = msg;
+  authErrorEl.textContent = (currentLang === "en" && AUTH_EN[msg]) || msg;
   authErrorEl.hidden = false;
 }
 
@@ -1670,7 +1809,8 @@ authModal.addEventListener("click", (e) => {
 });
 
 document.getElementById("forgot-btn").addEventListener("click", () => {
-  document.getElementById("forgot-identifier").value = document.getElementById("login-identifier").value;
+  const typed = document.getElementById("login-identifier").value.trim();
+  document.getElementById("forgot-identifier").value = typed.includes("@") ? typed : "";
   switchAuthTab("forgot");
   document.getElementById("forgot-identifier").focus();
 });
@@ -1718,7 +1858,7 @@ document.getElementById("reset-form").addEventListener("submit", async (e) => {
 
 // The emailed link is …/hamnevesht/#reset=<token>. Take the token and drop it from the address bar.
 function openResetLink() {
-  const match = location.hash.match(/^#reset=([0-9a-f]{64})$/);
+  const match = location.hash.match(/^#reset=([A-Za-z2-9]{10})$/);
   if (!match) return;
   resetToken = match[1];
   history.replaceState(null, "", location.pathname + location.search);
@@ -1755,7 +1895,7 @@ signupForm.addEventListener("submit", async (e) => {
       syncProfileHeaderAndInputs();
       renderResumeBanner();
       checkAndNotifyAchievements();
-      showToast(`خوش اومدی ${res.user.name}! حسابت در دیتابیس ثبت شد.`);
+      showToast(`خوش اومدی ${res.user.name}! حسابت ساخته شد.`);
     } catch (err) {
       showAuthError(err.message);
     }
@@ -1795,6 +1935,14 @@ loginForm.addEventListener("submit", async (e) => {
   if (remoteAuth.enabled) {
     try {
       const res = await apiRequest("login", { identifier, password });
+      if (res.mustReset) {
+        loginForm.reset();
+        resetToken = password;
+        document.getElementById("reset-again-btn").hidden = true;
+        switchAuthTab("reset");
+        document.getElementById("reset-password").focus();
+        return;
+      }
       remoteAuth.user = res.user;
       remoteAuth.history = res.history || [];
       loginForm.reset();
@@ -2058,12 +2206,16 @@ function launchArena(isResume = false) {
   state.remainingSec = Math.max(0, Math.floor((state.endTime - Date.now()) / 1000));
 
   if (!isResume) {
+    archiveFinishedRound();
     state.myWords = 0;
     state.oppWords = 0;
     state.oppTyping = false;
     state.notified90Pct = false;
     state.notified100Pct = false;
     state.usedTwist = false;
+    state.winnerId = null;
+    state.winnerShown = null;
+    hideDonePopup();
     state.twistCooldownUntil = 0;
     if (state.twistCooldownTimer) { clearInterval(state.twistCooldownTimer); state.twistCooldownTimer = null; }
     state.bookTitle = state.selectedTopic;
@@ -2084,7 +2236,8 @@ function launchArena(isResume = false) {
   if (acadBar) acadBar.hidden = state.writingMode !== "scientific";
   updateTwistButton();
 
-  saveRoomSession();
+  if (isResume) saveRoomSession();
+  else saveRoomSession("active");
   showView("arena");
   document.getElementById("arena-topic-title").textContent = state.selectedTopic;
   document.getElementById("stat-goal").textContent = String(state.wordGoal);
@@ -2208,6 +2361,15 @@ chapterTitleEl.addEventListener("input", () => {
   renderChapters();
 });
 
+// The story has to be typed: nothing can be pasted or dragged in.
+["paste", "drop", "beforeinput"].forEach((type) => {
+  editorEl.addEventListener(type, (e) => {
+    if (type === "beforeinput" && !/^insertFrom(Paste|Drop)/.test(e.inputType)) return;
+    e.preventDefault();
+    if (type !== "beforeinput") showToast(I18N[currentLang].no_paste);
+  });
+});
+
 editorEl.addEventListener("input", () => {
   const ch = getActiveChapter();
   ch.content = editorEl.value;
@@ -2310,6 +2472,7 @@ function updateEditorStats() {
 
 function updateOpponentUI() {
   announceDone();
+  checkGoal();
   const listEl = document.getElementById("arena-leaderboard");
   const countEl = document.getElementById("arena-player-count");
   const leadEl = document.getElementById("lead-indicator");
@@ -2428,7 +2591,7 @@ document.querySelectorAll("[data-format]").forEach((btn) => {
       case "italic": replacement = `*${selected || "متن کج"}*`; break;
       case "quote": replacement = `«${selected || "جمله نقل‌قول"}»`; break;
       case "dialogue": replacement = `\n— ${selected || "دیالوگ شخصیت..."}`; break;
-      case "scene": replacement = `\n\n***\n\n`; break;
+      case "scene": replacement = `${selected}\n\n***\n\n`; break;
     }
 
     editorEl.setRangeText(replacement, start, end, "end");
@@ -2564,7 +2727,10 @@ function openResultModal(customSubtitle) {
   clearInterval(state.timerId);
   clearInterval(state.demoInterval);
 
-  const sorted = [...state.players].sort((a, b) => (b.words || 0) - (a.words || 0));
+  // First to the goal wins. Otherwise whoever is closest to it: the most words (micro stories have an exact goal).
+  const distance = (p) => state.writingMode === "micro" ? Math.abs(state.wordGoal - (p.words || 0)) : -(p.words || 0);
+  const sorted = [...state.players].sort((a, b) =>
+    (b.id === state.winnerId) - (a.id === state.winnerId) || distance(a) - distance(b));
   const medals = ["🥇", "🥈", "🥉", "۴"];
   const podiumEl = document.getElementById("result-scores");
   podiumEl.innerHTML = "";
@@ -2580,17 +2746,18 @@ function openResultModal(customSubtitle) {
     podiumEl.appendChild(row);
   });
 
-  const topWords = sorted[0]?.words || 0;
-  const topWinners = sorted.filter((p) => (p.words || 0) === topWords);
+  const reached = sorted[0]?.id === state.winnerId;
+  const topWinners = reached ? sorted.slice(0, 1)
+    : sorted.filter((p) => (p.words || 0) > 0 && distance(p) === distance(sorted[0]));
   const myRank = sorted.findIndex((p) => p.id === state.myPlayerId);
 
   let outcome = "مساوی شدید! همه عالی نوشتید.";
   let status = "tie";
   if (topWinners.length === 1 && myRank === 0) {
-    outcome = "تبریک! مقام اول این مسابقه نویسندگی مال تو شد 🏆";
+    outcome = reached ? "تبریک! اول از همه به هدف رسیدی 🏆" : "تبریک! بیشترین نوشته مال تو بود و برنده شدی 🏆";
     status = "won";
-  } else if (myRank > 0) {
-    outcome = `${sorted[0].name} اول شد — دور بعدی صدر جدول مال توست!`;
+  } else if (topWinners.length === 1 || (topWinners.length > 1 && !topWinners.some((p) => p.id === state.myPlayerId))) {
+    outcome = reached ? `${sorted[0].name} اول به هدف رسید و برنده شد.` : `${sorted[0].name} بیشتر از همه نوشت و برنده شد.`;
     status = "lost";
   }
 
@@ -2635,6 +2802,39 @@ function hideDonePopup() {
   document.getElementById("done-pop").hidden = true;
 }
 
+function showPopup(text) {
+  const pop = document.getElementById("done-pop");
+  pop.textContent = text;
+  pop.hidden = false;
+  playSound("alert");
+  clearTimeout(donePopupTimer);
+  donePopupTimer = setTimeout(hideDonePopup, 5000);
+}
+
+// The host decides who reached the word goal first; guests hear it with the next sync.
+function checkGoal() {
+  if (!state.matchStarted || !(state.wordGoal > 0)) return;
+  if (!state.winnerId && state.mode !== "guest") {
+    const micro = state.writingMode === "micro";
+    const first = state.players.find((p) => (micro ? p.words === state.wordGoal : p.words >= state.wordGoal));
+    if (first) {
+      state.winnerId = first.id;
+      saveRoomSession();
+      if (state.mode === "host") broadcastRoomSync();
+    }
+  }
+  if (!state.winnerId) {
+    state.winnerShown = null;
+    return;
+  }
+  if (state.winnerShown === state.winnerId) return;
+  state.winnerShown = state.winnerId;
+  const winner = state.players.find((p) => p.id === state.winnerId);
+  if (!winner) return;
+  const t = I18N[currentLang];
+  showPopup(winner.id === state.myPlayerId ? t.goal_me : t.goal_other.replace("{name}", winner.name));
+}
+
 function announceDone() {
   if (!state.matchStarted) {
     state.doneSeen.clear();
@@ -2652,12 +2852,7 @@ function announceDone() {
   const t = I18N[currentLang];
   let text = fresh.map((p) => `${p.avatar || "✍️"} ${t.done_pop.replace("{name}", p.name)}`).join("\n");
   if (state.mode === "host" && getOpponents().every((p) => !p.connected || p.isDone)) text += `\n${t.done_all}`;
-  const pop = document.getElementById("done-pop");
-  pop.textContent = text;
-  pop.hidden = false;
-  playSound("alert");
-  clearTimeout(donePopupTimer);
-  donePopupTimer = setTimeout(hideDonePopup, 5000);
+  showPopup(text);
 }
 
 // The host ends the race. A guest can only say "I'm done" (and take it back) while waiting for the host.
@@ -2696,7 +2891,7 @@ document.getElementById("finish-match-btn").addEventListener("click", () => {
     okLabel: "بله، پایان مسابقه",
     showRoomLink: true,
     onConfirm: () => {
-      sendPeerMessage({ type: "finish_match", playerId: state.myPlayerId, wordCount: state.myWords, players: state.players });
+      sendPeerMessage({ type: "finish_match", playerId: state.myPlayerId, wordCount: state.myWords, players: state.players, winnerId: state.winnerId });
       openResultModal();
     }
   });
@@ -2798,11 +2993,11 @@ const I18N = {
     ph_code: "مثلاً: HN-4829",
     forgot_btn: "رمز را فراموش کرده‌ام",
     forgot_title: "بازیابی رمز عبور",
-    forgot_sub: "نام کاربری یا ایمیلت را بنویس تا لینک انتخاب رمز تازه را برایت بفرستیم.",
-    forgot_send: "فرستادن لینک",
+    forgot_sub: "ایمیلت را بنویس تا رمز موقت برایت بفرستیم.",
+    forgot_send: "فرستادن رمز موقت",
     forgot_back: "بازگشت به ورود",
     sent_title: "ایمیلت را ببین",
-    sent_sub: "اگر برای این حساب ایمیلی ثبت شده باشد، لینک تا چند دقیقهٔ دیگر می‌رسد. پوشهٔ اسپم را هم ببین. لینک ۳۰ دقیقه اعتبار دارد.",
+    sent_sub: "اگر حسابی با این ایمیل باشد، رمز موقت تا چند دقیقهٔ دیگر می‌رسد (اسپم را هم ببین). با همان وارد شو تا رمز تازه بسازی.",
     reset_title: "رمز تازه انتخاب کن",
     reset_sub: "بعد از ذخیره، با همین رمز وارد حسابت می‌شوی.",
     reset_save: "ذخیرهٔ رمز و ورود",
@@ -2847,6 +3042,14 @@ const I18N = {
     left_toast: "از اتاق خارج شدی.",
     done_pop: "{name} نوشتنش را تمام کرد",
     done_all: "همه تمام کردند. می‌توانی مسابقه را پایان بدهی.",
+    goal_me: "🏁 اول از همه به هدف رسیدی!",
+    goal_other: "🏁 {name} اول به هدف رسید",
+    creative_badge: "🎨 خلاق‌ترین داستان",
+    no_paste: "اینجا نمی‌شود متن چسباند؛ خودت بنویس ✍️",
+    too_many: "الان {n} نفر در اتاق‌اند؛ ظرفیت کمتر نمی‌شود.",
+    join_blank: "نام و کد اتاق را کامل بنویس.",
+    lbl_email_only: "ایمیل",
+    tap_to_read: "برای خواندن کامل بزن",
     ph_identifier: "نام کاربری یا ایمیل خود را وارد کنید",
     ph_login_pass: "رمز عبور خود را وارد کنید",
     ph_signup_pass: "حداقل ۶ کاراکتر، یک حرف بزرگ و یک حرف کوچک انگلیسی",
@@ -2914,11 +3117,11 @@ const I18N = {
     ph_code: "e.g. HN-4829",
     forgot_btn: "I forgot my password",
     forgot_title: "Reset your password",
-    forgot_sub: "Enter your username or email and we'll send you a link to choose a new password.",
-    forgot_send: "Send link",
+    forgot_sub: "Enter your email and we'll send you a temporary password.",
+    forgot_send: "Send temporary password",
     forgot_back: "Back to log in",
     sent_title: "Check your email",
-    sent_sub: "If this account has an email, the link arrives in a few minutes. Check spam too. It works for 30 minutes.",
+    sent_sub: "If an account has this email, a temporary password arrives in a few minutes (check spam). Log in with it to set a new one.",
     reset_title: "Choose a new password",
     reset_sub: "Once saved, you'll be logged in with it.",
     reset_save: "Save and log in",
@@ -2963,6 +3166,14 @@ const I18N = {
     left_toast: "You left the room.",
     done_pop: "{name} finished writing",
     done_all: "Everyone is done. You can end the race.",
+    goal_me: "🏁 You reached the goal first!",
+    goal_other: "🏁 {name} reached the goal first",
+    creative_badge: "🎨 Most creative story",
+    no_paste: "Pasting is off here. Type it yourself ✍️",
+    too_many: "{n} writers are in the room, so the limit can't go lower.",
+    join_blank: "Enter your name and the room code.",
+    lbl_email_only: "Email",
+    tap_to_read: "Tap to read it all",
     ph_identifier: "Enter your username or email",
     ph_login_pass: "Enter your password",
     ph_signup_pass: "Min 6 chars, 1 uppercase & 1 lowercase letter",
@@ -3229,6 +3440,7 @@ function renderStoryShowcase() {
   const t = I18N[currentLang];
   wrap.hidden = false;
   list.innerHTML = "";
+  const topVotes = Math.max(0, ...entries.map((s) => Number(s.votes) || 0));
   for (const s of entries) {
     const isMe = s.id === state.myPlayerId;
     const voted = myVotes.has(s.id);
@@ -3243,6 +3455,9 @@ function renderStoryShowcase() {
         </button>
       </div>
     `;
+    if (topVotes > 0 && Number(s.votes) === topVotes) {
+      card.insertAdjacentHTML("afterbegin", `<span class="creative-badge">${t.creative_badge}</span>`);
+    }
     if (!written.length) {
       card.insertAdjacentHTML("beforeend", `<p class="showcase-excerpt">${t.no_text}</p>`);
     } else {
@@ -3419,7 +3634,10 @@ async function loadGalleryView() {
       `;
       card.querySelector("h4").textContent = st.title;
       card.querySelector("h4").dir = card.querySelector(".gallery-story-body").dir = "auto";
-      card.querySelector(".gallery-story-body").textContent = st.content;
+      const body = card.querySelector(".gallery-story-body");
+      body.textContent = String(st.content).replace(/^#{1,6}\s+/gm, "").replace(/\*\*/g, "").replace(/^\*\*\*$/gm, "٭ ٭ ٭");
+      body.title = t.tap_to_read;
+      body.addEventListener("click", () => body.classList.toggle("is-open"));
       galEl.appendChild(card);
     });
   } catch {
