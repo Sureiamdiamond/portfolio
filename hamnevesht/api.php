@@ -144,6 +144,43 @@ function ensureResetSchema(PDO $pdo): void {
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
 }
 
+// ---- Limits on repeated tries ----
+function clientIp(): string {
+  return (string)($_SERVER['REMOTE_ADDR'] ?? '');
+}
+
+// Records the try first and counts afterwards, so requests sent at the same moment can't slip past.
+// Returns [row id, number of tries in the window including this one].
+function noteTry(PDO $pdo, string $what, int $window): array {
+  static $ready = false;
+  if (!$ready) {
+    $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_attempts (
+      id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      what CHAR(64) NOT NULL,
+      created_at INT UNSIGNED NOT NULL,
+      KEY idx_what_time (what, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    $pdo->prepare('DELETE FROM hamghalam_attempts WHERE created_at < ?')->execute([time() - 86400]);
+    $ready = true;
+  }
+  $key = hash('sha256', 'hamnevesht|' . $what);
+  $pdo->prepare('INSERT INTO hamghalam_attempts (what, created_at) VALUES (?, ?)')->execute([$key, time()]);
+  $id = (int)$pdo->lastInsertId();
+  $count = $pdo->prepare('SELECT COUNT(*) FROM hamghalam_attempts WHERE what = ? AND created_at > ?');
+  $count->execute([$key, time() - $window]);
+  return [$id, (int)$count->fetchColumn()];
+}
+
+function forgetTry(PDO $pdo, int $id): void {
+  $pdo->prepare('DELETE FROM hamghalam_attempts WHERE id = ?')->execute([$id]);
+}
+
+function forgetAllTries(PDO $pdo, string $what): void {
+  $pdo->prepare('DELETE FROM hamghalam_attempts WHERE what = ?')->execute([hash('sha256', 'hamnevesht|' . $what)]);
+}
+
+const RULE_PASSWORD = 'رمز عبور باید حداقل ۸ کاراکتر و شامل یک حرف بزرگ و یک حرف کوچک انگلیسی باشد.';
+
 function cleanEmail($value): ?string {
   $email = mb_strtolower(trim((string)$value));
   if ($email === '') return '';
@@ -302,16 +339,16 @@ if ($action === 'signup' && $method === 'POST') {
   $password = (string)($body['password'] ?? '');
   $avatar = trim((string)($body['avatar'] ?? '✍️')) ?: '✍️';
 
-  if ($name === '' || $identifier === '' || mb_strlen($password) < 6) {
-    respond(['ok' => false, 'error' => 'لطفاً همه فیلدها را کامل کن (رمز عبور حداقل ۶ کاراکتر).'], 400);
+  if ($name === '' || $identifier === '' || $password === '') {
+    respond(['ok' => false, 'error' => 'لطفاً همه فیلدها را کامل کن.'], 400);
   }
   // New accounts only: an email address, or a username in English letters. Older names can still log in.
   $validId = strpos($identifier, '@') !== false ? (bool)cleanEmail($identifier) : (bool)preg_match('/^[a-z0-9._-]{3,30}\z/', $identifier);
   if (!$validId) {
     respond(['ok' => false, 'error' => 'نام کاربری فقط با حروف انگلیسی، عدد و . _ - باشد (۳ تا ۳۰ کاراکتر)، یا یک ایمیل درست بنویس.'], 400);
   }
-  if (!preg_match('/[A-Z]/', $password) || !preg_match('/[a-z]/', $password)) {
-    respond(['ok' => false, 'error' => 'رمز عبور باید حداقل ۶ کاراکتر و شامل یک حرف بزرگ و یک حرف کوچک انگلیسی باشد.'], 400);
+  if (mb_strlen($password) < 8 || !preg_match('/[A-Z]/', $password) || !preg_match('/[a-z]/', $password)) {
+    respond(['ok' => false, 'error' => RULE_PASSWORD], 400);
   }
   $email = cleanEmail($body['email'] ?? '');
   if ($email === null) respond(['ok' => false, 'error' => 'این ایمیل درست به نظر نمی‌رسد.'], 400);
@@ -327,6 +364,11 @@ if ($action === 'signup' && $method === 'POST') {
     $taken = $pdo->prepare('SELECT id FROM hamghalam_users WHERE identifier = ? OR email = ?');
     $taken->execute([$emailToCheck, $emailToCheck]);
     if ($taken->fetch()) respond(['ok' => false, 'error' => 'این ایمیل قبلاً برای حساب دیگری ثبت شده است.'], 409);
+  }
+
+  // Generous, because many phones share one address on mobile networks.
+  if (noteTry($pdo, 'signup|' . clientIp(), 3600)[1] > 20) {
+    respond(['ok' => false, 'error' => 'حساب‌های زیادی ساخته شد. یک ساعت دیگر دوباره امتحان کن.'], 429);
   }
 
   $now = (int)(microtime(true) * 1000);
@@ -363,7 +405,13 @@ if ($action === 'login' && $method === 'POST') {
   $stmt = $pdo->prepare('SELECT * FROM hamghalam_users WHERE identifier = ? OR (email <> "" AND email = ?) ORDER BY identifier = ? DESC, id LIMIT 5');
   $stmt->execute([$identifier, $identifier, $identifier]);
   $user = false;
-  foreach ($stmt->fetchAll() as $row) {
+  // 8 wrong passwords for one name from one place, 40 for one name from anywhere, or 40 from one place.
+  $pair = 'login|' . $identifier . '|' . clientIp();
+  [$pairTry, $pairCount] = noteTry($pdo, $pair, 900);
+  [$nameTry, $nameCount] = noteTry($pdo, 'login-name|' . $identifier, 3600);
+  [$ipTry, $ipCount] = noteTry($pdo, 'login-ip|' . clientIp(), 900);
+  $locked = $pairCount > 8 || $nameCount > 40 || $ipCount > 40;
+  foreach ($locked ? [] : $stmt->fetchAll() as $row) {
     if (password_verify($password, $row['password_hash'])) { $user = $row; break; }
   }
 
@@ -373,11 +421,20 @@ if ($action === 'login' && $method === 'POST') {
     $temp = $pdo->prepare('SELECT r.id FROM hamghalam_resets r JOIN hamghalam_users u ON u.id = r.user_id
       WHERE r.token_hash = ? AND r.created_at > ? AND (u.identifier = ? OR u.email = ?)');
     $temp->execute([hash('sha256', $password), time() - RESET_TTL, $identifier, $identifier]);
+    // The emailed password still works while locked, so nobody can be shut out of their own account.
     if ($temp->fetch()) respond(['ok' => true, 'mustReset' => true]);
+    if ($locked) {
+      // Tries made while locked don't stretch the lock.
+      forgetTry($pdo, $pairTry); forgetTry($pdo, $nameTry); forgetTry($pdo, $ipTry);
+      respond(['ok' => false, 'error' => 'چند بار پشت هم اشتباه وارد شد. ۱۵ دقیقه دیگر امتحان کن، یا «رمز عبورم را فراموش کرده‌ام» را بزن.'], 429);
+    }
     respond(['ok' => false, 'error' => 'نام کاربری یا رمز عبور اشتباه است.'], 401);
   }
 
   $uid = (int)$user['id'];
+  forgetAllTries($pdo, $pair);
+  forgetTry($pdo, $nameTry);
+  forgetTry($pdo, $ipTry);
   startUserSession($user);
 
   respond([
@@ -425,8 +482,8 @@ if ($action === 'request_reset' && $method === 'POST') {
 if ($action === 'reset_password' && $method === 'POST') {
   $body = readJsonBody();
   $password = (string)($body['password'] ?? '');
-  if (mb_strlen($password) < 6 || !preg_match('/[A-Z]/', $password) || !preg_match('/[a-z]/', $password)) {
-    respond(['ok' => false, 'error' => 'رمز عبور باید حداقل ۶ کاراکتر و شامل یک حرف بزرگ و یک حرف کوچک انگلیسی باشد.'], 400);
+  if (mb_strlen($password) < 8 || !preg_match('/[A-Z]/', $password) || !preg_match('/[a-z]/', $password)) {
+    respond(['ok' => false, 'error' => RULE_PASSWORD], 400);
   }
   ensureResetSchema($pdo);
 
@@ -606,13 +663,20 @@ if ($action === 'gallery') {
 }
 
 if ($action === 'publish_story' && $method === 'POST') {
+  $uid = currentUserId();
+  if (!$uid) respond(['ok' => false, 'error' => 'برای انتشار در گالری، اول وارد حسابت شو.'], 401);
   ensureGalleryTable($pdo);
   $b = readJsonBody();
-  $title = trim((string)($b['title'] ?? ''));
-  $topic = trim((string)($b['topic'] ?? ''));
+  $title = mb_substr(trim((string)($b['title'] ?? '')), 0, 160);
+  $topic = mb_substr(trim((string)($b['topic'] ?? '')), 0, 160);
   $content = trim((string)($b['content'] ?? ''));
-  $authorName = trim((string)($b['authorName'] ?? 'نویسنده')) ?: 'نویسنده';
-  $authorAvatar = trim((string)($b['authorAvatar'] ?? '✍️')) ?: '✍️';
+  if (mb_strlen($content) > 200000) respond(['ok' => false, 'error' => 'این داستان برای گالری خیلی بلند است.'], 400);
+  // The name and picture come from the account, so nobody can publish as someone else.
+  $me = $pdo->prepare('SELECT name, avatar FROM hamghalam_users WHERE id = ?');
+  $me->execute([$uid]);
+  $author = $me->fetch();
+  $authorName = mb_substr((string)$author['name'], 0, 80);
+  $authorAvatar = mb_substr((string)$author['avatar'], 0, 16) ?: '✍️';
   $wordCount = (int)($b['wordCount'] ?? 0);
   if ($title === '' || $content === '') {
     respond(['ok' => false, 'error' => 'عنوان و متن داستان برای انتشار الزامی است.'], 400);
@@ -620,9 +684,12 @@ if ($action === 'publish_story' && $method === 'POST') {
   $same = $pdo->prepare('SELECT id FROM hamghalam_gallery WHERE author_name = ? AND title = ? AND content = ? LIMIT 1');
   $same->execute([$authorName, $title, $content]);
   if ($found = $same->fetchColumn()) respond(['ok' => true, 'id' => (int)$found]);
+  if (noteTry($pdo, 'publish|' . $uid, 3600)[1] > 10) {
+    respond(['ok' => false, 'error' => 'در یک ساعت گذشته زیاد منتشر کرده‌ای. کمی بعد دوباره امتحان کن.'], 429);
+  }
   $now = (int)(microtime(true) * 1000);
   $stmt = $pdo->prepare('INSERT INTO hamghalam_gallery (user_id, author_name, author_avatar, title, topic, content, word_count, likes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)');
-  $stmt->execute([currentUserId(), $authorName, $authorAvatar, $title, $topic, $content, $wordCount, $now]);
+  $stmt->execute([$uid, $authorName, $authorAvatar, $title, $topic, $content, $wordCount, $now]);
   respond(['ok' => true, 'id' => (int)$pdo->lastInsertId()]);
 }
 

@@ -1777,7 +1777,7 @@ const AUTH_EN = {
   "رمز عبور اشتباه است.": "Wrong password.",
   "حسابی با این نام کاربری یا ایمیل پیدا نشد.": "No account with that username or email.",
   "این نام کاربری یا ایمیل قبلاً ثبت شده است. از تب «ورود» وارد شو.": "That username or email is taken. Use the Log in tab.",
-  "رمز عبور باید حداقل ۶ کاراکتر و شامل یک حرف بزرگ و یک حرف کوچک انگلیسی باشد.": "Passwords need 6+ characters with an uppercase and a lowercase English letter.",
+  "رمز عبور باید حداقل ۸ کاراکتر و شامل یک حرف بزرگ و یک حرف کوچک انگلیسی باشد.": "Passwords need 8+ characters with an uppercase and a lowercase English letter.",
   "این ایمیل درست به نظر نمی‌رسد.": "That email doesn't look right.",
   "یک ایمیل درست بنویس.": "Enter a valid email.",
   "این لینک منقضی شده یا قبلاً استفاده شده است. یک لینک تازه بگیر.": "This has expired or was already used. Ask for a new one.",
@@ -1897,8 +1897,8 @@ signupForm.addEventListener("submit", async (e) => {
     showAuthError("نام نویسنده و نام کاربری را بنویس.");
     return;
   }
-  if (password.length < 6 || !hasUpper || !hasLower) {
-    showAuthError("رمز عبور باید حداقل ۶ کاراکتر و شامل یک حرف بزرگ و یک حرف کوچک انگلیسی باشد.");
+  if (password.length < 8 || !hasUpper || !hasLower) {
+    showAuthError("رمز عبور باید حداقل ۸ کاراکتر و شامل یک حرف بزرگ و یک حرف کوچک انگلیسی باشد.");
     return;
   }
   if (!identifier.includes("@") && !/^[a-z0-9._-]{3,30}$/.test(identifier)) {
@@ -3158,7 +3158,7 @@ const I18N = {
     tap_to_read: "برای خواندن کامل بزن",
     ph_identifier: "نام کاربری یا ایمیل خود را وارد کنید",
     ph_login_pass: "رمز عبور خود را وارد کنید",
-    ph_signup_pass: "حداقل ۶ کاراکتر، یک حرف بزرگ و یک حرف کوچک انگلیسی",
+    ph_signup_pass: "حداقل ۸ کاراکتر، یک حرف بزرگ و یک حرف کوچک انگلیسی",
     copy_code: "کپی کد",
     copy_link: "کپی لینک اتاق",
     focus_mode: "حالت تمرکز",
@@ -3282,7 +3282,7 @@ const I18N = {
     tap_to_read: "Tap to read it all",
     ph_identifier: "Enter your username or email",
     ph_login_pass: "Enter your password",
-    ph_signup_pass: "Min 6 chars, 1 uppercase & 1 lowercase letter",
+    ph_signup_pass: "Min 8 chars, 1 uppercase & 1 lowercase letter",
     copy_code: "Copy Code",
     copy_link: "Copy Room Link",
     focus_mode: "Focus Mode",
@@ -3973,6 +3973,12 @@ PDF، برای خواندن و چاپ|PDF, to read and print
 این فصل و نوشته‌اش برای همیشه حذف می‌شود. مطمئنی؟|This chapter and its text will be gone for good. Sure?
 بله، حذف شود|Yes, delete it
 این اتاق در یک تب دیگر باز شد؛ نوشتن را همان‌جا ادامه بده.|This room is open in another tab now. Keep writing there.
+چند بار پشت هم اشتباه وارد شد. ۱۵ دقیقه دیگر امتحان کن، یا «رمز عبورم را فراموش کرده‌ام» را بزن.|Too many wrong tries. Wait 15 minutes, or use “I forgot my password”.
+حساب‌های زیادی ساخته شد. یک ساعت دیگر دوباره امتحان کن.|Too many new accounts. Try again in an hour.
+برای انتشار در گالری، اول وارد حسابت شو.|Log in first to publish to the gallery.
+این داستان برای گالری خیلی بلند است.|This story is too long for the gallery.
+در یک ساعت گذشته زیاد منتشر کرده‌ای. کمی بعد دوباره امتحان کن.|You've published a lot this hour. Try again later.
+لطفاً همه فیلدها را کامل کن.|Please fill in every field.
 خروج از اتاق میزبان|Leave your room
 خروج از اتاق مسابقه|Leave the race
 با خروج از اتاق، اتصال زنده برای رقیب متوقف می‌شود. آیا مطمئنی می‌خواهی خارج شوی؟|The others lose the live connection when you leave. Leave anyway?

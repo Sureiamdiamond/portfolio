@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="styles.css?v=33">
   <script src="peerjs.min.js?v=1.5.4" defer></script>
   <script src="book-pdf.js?v=1" defer></script>
-  <script src="app.js?v=33" defer></script>
+  <script src="app.js?v=34" defer></script>
 </head>
 <body data-view="lobby" data-auth="guest">
   <header class="site-header">
@@ -606,8 +606,8 @@
       <form id="reset-form" class="stack-form auth-form" hidden>
         <label class="field">
           <span data-i18n="lbl_new_pass">رمز عبور تازه</span>
-          <span class="pass-wrap"><input type="password" id="reset-password" aria-describedby="reset-rule" required minlength="6" autocomplete="new-password" dir="ltr"><button type="button" class="pass-toggle" data-for="reset-password" aria-pressed="false">نمایش</button></span>
-          <small id="reset-rule" class="field-hint" data-i18n="ph_signup_pass">حداقل ۶ کاراکتر، یک حرف بزرگ و یک حرف کوچک انگلیسی</small>
+          <span class="pass-wrap"><input type="password" id="reset-password" aria-describedby="reset-rule" required minlength="8" autocomplete="new-password" dir="ltr"><button type="button" class="pass-toggle" data-for="reset-password" aria-pressed="false">نمایش</button></span>
+          <small id="reset-rule" class="field-hint" data-i18n="ph_signup_pass">حداقل ۸ کاراکتر، یک حرف بزرگ و یک حرف کوچک انگلیسی</small>
         </label>
         <button type="submit" class="btn btn-primary btn-lg" data-i18n="reset_save">ذخیرهٔ رمز و ورود</button>
         <button type="button" id="reset-again-btn" class="btn btn-ghost" data-i18n="reset_again" hidden>گرفتن لینک تازه</button>
@@ -626,8 +626,8 @@
         </label>
         <label class="field">
           <span>رمز عبور</span>
-          <span class="pass-wrap"><input type="password" id="signup-password" placeholder="رمز عبور خود را وارد کنید" aria-describedby="pass-rule" required minlength="6" autocomplete="new-password" dir="ltr"><button type="button" class="pass-toggle" data-for="signup-password" aria-pressed="false">نمایش</button></span>
-          <small id="pass-rule" class="field-hint" data-i18n="ph_signup_pass">حداقل ۶ کاراکتر، یک حرف بزرگ و یک حرف کوچک انگلیسی</small>
+          <span class="pass-wrap"><input type="password" id="signup-password" placeholder="رمز عبور خود را وارد کنید" aria-describedby="pass-rule" required minlength="8" autocomplete="new-password" dir="ltr"><button type="button" class="pass-toggle" data-for="signup-password" aria-pressed="false">نمایش</button></span>
+          <small id="pass-rule" class="field-hint" data-i18n="ph_signup_pass">حداقل ۸ کاراکتر، یک حرف بزرگ و یک حرف کوچک انگلیسی</small>
         </label>
         <label class="field" id="signup-email-field">
           <span data-i18n="lbl_email">ایمیل (اختیاری)</span>
