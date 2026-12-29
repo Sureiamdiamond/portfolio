@@ -1154,13 +1154,26 @@ function updatePlayersUI() {
   }
 }
 
+let lastReadyTopic = TOPICS[0].title;
+let customTopicTimer = null;
+
 function renderTopics() {
   const grid = document.getElementById("topic-grid");
   grid.innerHTML = "";
-  // A custom topic isn't in the ready list, so show it as the first row
-  const topics = TOPICS.some((t) => t.title === state.selectedTopic)
-    ? TOPICS
-    : [{ title: state.selectedTopic, desc: "موضوع دلخواه" }, ...TOPICS];
+  // The writer's own topic lives in the text field; guests have no field, so they see it as the first row
+  const isCustom = !TOPICS.some((t) => t.title === state.selectedTopic);
+  const isGuest = state.mode === "guest";
+  const input = document.getElementById("custom-topic-input");
+  if (!isCustom) {
+    lastReadyTopic = state.selectedTopic;
+    input.value = "";
+  } else if (document.activeElement !== input) {
+    input.value = state.selectedTopic;
+  }
+  input.parentElement.classList.toggle("selected", isCustom);
+  const topics = isCustom && isGuest
+    ? [{ title: state.selectedTopic, desc: "موضوع دلخواه" }, ...TOPICS]
+    : TOPICS;
   for (const topic of topics) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -1295,6 +1308,13 @@ $E = mc^2$
 ## منابع
 [1] نام نویسنده (سال). عنوان اثر. ناشر.`;
 
+// Typing a topic selects it and clears the ready one; emptying the field brings the ready one back
+document.getElementById("custom-topic-input").addEventListener("input", (e) => {
+  state.selectedTopic = e.target.value.trim() || lastReadyTopic;
+  renderTopics();
+  clearTimeout(customTopicTimer);
+  customTopicTimer = setTimeout(syncRoomSettings, 300);
+});
 document.getElementById("custom-topic-input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.isComposing) document.getElementById("apply-custom-topic-btn").click();
 });
@@ -1305,7 +1325,6 @@ document.getElementById("apply-custom-topic-btn").addEventListener("click", () =
   state.selectedTopic = val;
   renderTopics();
   syncRoomSettings();
-  input.value = "";
   showToast(`موضوع «${val}» انتخاب شد.`);
 });
 

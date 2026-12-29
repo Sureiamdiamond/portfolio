@@ -1651,6 +1651,8 @@ body[data-view="arena"] .site-header { position: static; }
 .custom-topic-row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.4rem; padding: 6px; border: 2px solid var(--border); border-radius: 14px; background: var(--surface); }
 .custom-topic-row:hover { border-color: var(--text-muted); }
 .custom-topic-row:focus-within { border-color: var(--brand-blue); }
+.custom-topic-row.selected { border-color: var(--accent); }
+.custom-topic-row.selected input { color: var(--accent); font-weight: 700; }
 .custom-topic-row input { flex: 1; min-width: 0; min-height: 44px; padding: 0 0.8rem; border: 0; background: none; color: var(--text); font-size: 1rem; }
 .custom-topic-row:has(:disabled) { display: none; }
 
