@@ -1759,3 +1759,6 @@ body[data-view="arena"] .site-header { position: static; }
 
 .download-options { display: grid; gap: 0.7rem; }
 .lb-speed { display: inline-flex; align-items: center; gap: 0.4rem; }
+.lb-idle.is-done { font-weight: 700; color: var(--success); }
+.done-banner { margin: 0 0 1rem; padding: 0.8rem 1.1rem; border-radius: var(--radius-sm); background: var(--success-soft); color: var(--success); font-weight: 700; }
+.book-editor:read-only { opacity: 0.75; }

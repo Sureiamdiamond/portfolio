@@ -91,6 +91,7 @@ const state = {
   oppWords: 0,
   oppTyping: false,
   isTyping: false,
+  myDone: false, // a guest said their writing is finished and waits for the host
   typingTimeout: null,
   demoInterval: null,
   notified90Pct: false,
@@ -129,6 +130,7 @@ function upsertPlayer(playerObj) {
       avatar: playerObj.avatar || "✍️",
       words: Number(playerObj.words) || 0,
       isTyping: Boolean(playerObj.isTyping),
+      isDone: Boolean(playerObj.isDone),
       isHost: Boolean(playerObj.isHost),
       connected: playerObj.connected !== false
     });
@@ -1056,12 +1058,22 @@ function handleIncomingMessage(msg) {
     case "status_update": {
       const pid = msg.playerId || msg.senderId;
       if (pid && pid !== state.myPlayerId) {
+        const wasDone = Boolean(state.players.find((p) => p.id === pid)?.isDone);
         upsertPlayer({
           id: pid,
           words: Number(msg.wordCount) || 0,
           isTyping: Boolean(msg.isTyping),
+          isDone: Boolean(msg.isDone),
           connected: true
         });
+        if (msg.isDone && !wasDone && state.mode === "host" && state.matchStarted) {
+          const waiting = getOpponents().filter((p) => p.connected && !p.isDone).length;
+          const name = state.players.find((p) => p.id === pid)?.name || "یک نویسنده";
+          showToast(waiting === 0
+            ? "نوشتن بقیه تمام شد. هر وقت خواستی مسابقه را پایان بده."
+            : `${name} نوشتنش را تمام کرد.`);
+          playSound("alert");
+        }
         updateOpponentUI();
         if (state.mode === "host") {
           broadcastRoomSync();
@@ -1071,13 +1083,9 @@ function handleIncomingMessage(msg) {
     }
 
     case "finish_match": {
-      const pid = msg.playerId || msg.senderId;
-      if (pid && typeof msg.wordCount === "number") {
-        upsertPlayer({ id: pid, words: msg.wordCount, isTyping: false });
-      }
-      if (state.mode === "host") {
-        broadcastRoomSync();
-      }
+      // Only the host can end the race for everyone
+      if (state.mode !== "guest" || msg.sender !== "host") break;
+      if (Array.isArray(msg.players)) state.players = msg.players;
       updateOpponentUI();
       openResultModal("پایان مسابقه اعلام شد!");
       break;
@@ -1763,6 +1771,7 @@ document.getElementById("start-match-btn").addEventListener("click", () => {
 // Launch Writing Arena
 function launchArena(isResume = false) {
   state.matchStarted = true;
+  state.myDone = false;
   if (!state.endTime) {
     state.endTime = Date.now() + state.durationMin * 60 * 1000;
   }
@@ -1784,7 +1793,7 @@ function launchArena(isResume = false) {
       : (state.writingMode === "micro" ? `داستان ${state.microWords} کلمه‌ای` : "فصل اول");
     state.chapters = [{ id: 1, title: initialTitle, content: initialContent }];
     state.activeChapterId = 1;
-    state.players.forEach((p) => { p.words = 0; p.isTyping = false; });
+    state.players.forEach((p) => { p.words = 0; p.isTyping = false; p.isDone = false; });
   } else {
     const pctNow = state.wordGoal > 0 ? (state.myWords / state.wordGoal) * 100 : 0;
     state.notified90Pct = pctNow >= 90;
@@ -1805,6 +1814,7 @@ function launchArena(isResume = false) {
   loadActiveChapter();
   updateEditorStats();
   updateOpponentUI();
+  applyDoneUI();
   startCountdown();
 
   if (state.mode === "demo") {
@@ -1940,6 +1950,7 @@ function broadcastTypingStatus(isTyping) {
     avatar: getMyAvatar(),
     words: state.myWords,
     isTyping,
+    isDone: state.myDone,
     isHost: state.mode === "host",
     connected: true
   });
@@ -1952,6 +1963,7 @@ function broadcastTypingStatus(isTyping) {
       type: "status_update",
       playerId: state.myPlayerId,
       isTyping,
+      isDone: state.myDone,
       wordCount: state.myWords
     });
   }
@@ -2070,9 +2082,12 @@ function updateOpponentUI() {
     setText(part("lb-words"), `${p.words || 0} کلمه`);
     setText(part("wpm-pill"), `${wpm} WPM`);
     setText(part("lb-pct"), `${pct}%`);
-    part("typing-inline").hidden = !p.isTyping;
-    part("lb-idle").hidden = Boolean(p.isTyping);
-    setText(part("lb-idle"), p.connected ? "در حال فکر کردن..." : "آفلاین");
+    const isDone = isMe ? state.myDone : Boolean(p.isDone);
+    const isTyping = Boolean(p.isTyping) && !isDone;
+    part("typing-inline").hidden = !isTyping;
+    part("lb-idle").hidden = isTyping;
+    part("lb-idle").classList.toggle("is-done", isDone && p.connected);
+    setText(part("lb-idle"), !p.connected ? "آفلاین" : isDone ? "نوشتنش تمام شد ✓" : "در حال فکر کردن...");
     const fill = part("progress-fill");
     fill.className = `progress-fill ${isMe ? "my-fill" : "opponent-fill"}`;
     fill.style.width = `${pct}%`;
@@ -2259,6 +2274,8 @@ const resultModal = document.getElementById("result-modal");
 
 function openResultModal(customSubtitle) {
   state.matchStarted = false;
+  state.myDone = false;
+  applyDoneUI();
   clearInterval(state.timerId);
   clearInterval(state.demoInterval);
 
@@ -2322,17 +2339,43 @@ function openResultModal(customSubtitle) {
   if (!resultModal.open) resultModal.showModal();
 }
 
+// The host ends the race. A guest can only say "I'm done" (and take it back) while waiting for the host.
+function applyDoneUI() {
+  const t = I18N[currentLang];
+  const isGuest = state.mode === "guest";
+  const locked = isGuest && state.myDone;
+  const btn = document.getElementById("finish-match-btn");
+  btn.textContent = isGuest ? (locked ? t.keep_writing : t.im_done) : t.finish_match;
+  document.getElementById("done-banner").hidden = !locked;
+  [editorEl, bookTitleEl, chapterTitleEl].forEach((el) => { el.readOnly = locked; });
+  document.querySelectorAll(".editor-toolbar").forEach((el) => { el.inert = locked; });
+  document.getElementById("add-chapter-btn").disabled = locked;
+}
+
+function setMyDone(done) {
+  state.myDone = done;
+  clearTimeout(state.typingTimeout);
+  applyDoneUI();
+  broadcastTypingStatus(false);
+  saveRoomSession();
+}
+
 document.getElementById("finish-match-btn").addEventListener("click", () => {
-  const isHost = state.mode === "host";
+  if (state.mode === "guest") {
+    setMyDone(!state.myDone);
+    if (!state.myDone) editorEl.focus();
+    return;
+  }
+  const writing = getOpponents().filter((p) => p.connected && !p.isDone).map((p) => p.name);
   openConfirmModal({
-    title: isHost ? "پایان دادن به اتاق مسابقه" : "خروج و پایان مسابقه",
-    message: isHost
-      ? "آیا مطمئنی می‌خواهی مسابقه را پایان دهی؟ نتیجه نهایی برای همه اعضا نمایش داده می‌شود."
-      : "آیا مطمئنی می‌خواهی مسابقه را پایان دهی و از نوشتن خارج شوی؟",
-    okLabel: isHost ? "بله، پایان مسابقه" : "بله، پایان و ثبت",
+    title: "پایان مسابقه برای همه",
+    message: state.mode === "host" && writing.length
+      ? `${writing.join("، ")} هنوز اعلام نکرده که نوشتنش تمام شده. مسابقه برای همه پایان پیدا کند؟`
+      : "نتیجه نهایی برای همه اعضا نمایش داده می‌شود.",
+    okLabel: "بله، پایان مسابقه",
     showRoomLink: true,
     onConfirm: () => {
-      sendPeerMessage({ type: "finish_match", playerId: state.myPlayerId, wordCount: state.myWords });
+      sendPeerMessage({ type: "finish_match", playerId: state.myPlayerId, wordCount: state.myWords, players: state.players });
       openResultModal();
     }
   });
@@ -2438,6 +2481,9 @@ const I18N = {
     focus_mode: "حالت تمرکز",
     export_book: "دانلود کتاب",
     finish_match: "پایان مسابقه",
+    im_done: "نوشتنم تمام شد",
+    keep_writing: "ادامه می‌نویسم",
+    done_note: "نوشته‌ات ثبت شد. منتظر بمان تا میزبان مسابقه را پایان بدهد.",
     add_chapter: "+ فصل جدید",
     resume_btn: "ادامه نوشتن",
     history_btn: "همه تاریخچه‌ها",
@@ -2500,6 +2546,9 @@ const I18N = {
     focus_mode: "Focus Mode",
     export_book: "Download Book",
     finish_match: "Finish Race",
+    im_done: "I'm done",
+    keep_writing: "Keep writing",
+    done_note: "Your writing is saved. Wait for the host to end the race.",
     add_chapter: "+ New Chapter",
     resume_btn: "Resume Writing",
     history_btn: "All History",
@@ -2569,7 +2618,7 @@ function applyLanguage(lang) {
   setText("arena-copy-link-btn", t.copy_link);
   setText("focus-mode-btn", t.focus_mode);
   setText("export-book-btn", t.export_book);
-  setText("finish-match-btn", t.finish_match);
+  applyDoneUI();
   setText("add-chapter-btn", t.add_chapter);
   setText("resume-last-btn", t.resume_btn);
   setText("open-history-btn", t.history_btn);
