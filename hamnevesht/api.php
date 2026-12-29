@@ -126,7 +126,7 @@ function currentUserId(): ?int {
 
 // ---- Password reset by email ----
 const RESET_TTL = 30 * 60;           // a link works for 30 minutes
-const RESET_MAX_PER_USER = 10;        // links per account per hour
+const RESET_MAX_PER_USER = 25;        // links per account per hour
 const RESET_MAX_PER_IP = 30;         // requests per address per hour
 
 function ensureResetSchema(PDO $pdo): void {
