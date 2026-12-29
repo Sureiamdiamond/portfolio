@@ -191,12 +191,53 @@ function sendResetMail(string $to, string $username, string $token): bool {
   $subject = '=?UTF-8?B?' . base64_encode('رمز موقت هم‌نوشت') . '?=';
   $message = $part('text/plain', $text) . $part('text/html', $html) . "--{$boundary}--\r\n";
   if (@mail($to, $subject, $message, $headers, '-f' . $from)) return true;
-  $first = error_get_last()['message'] ?? 'no message';
   // Some hosts refuse a chosen envelope sender: try again and let the server pick it.
   if (@mail($to, $subject, $message, $headers)) return true;
-  error_log('hamnevesht: mail() failed. PHP ' . PHP_VERSION . '; sendmail_path=' . ini_get('sendmail_path')
-    . '; with -f: ' . $first . '; without: ' . (error_get_last()['message'] ?? 'no message'));
+  // This host's mail() can fail on its own (empty sendmail_path): hand the message to the server directly.
+  $raw = 'Date: ' . date('r') . "\r\nTo: {$to}\r\nSubject: {$subject}\r\n";
+  foreach ($headers as $name => $value) $raw .= "{$name}: {$value}\r\n";
+  $raw .= "\r\n" . $message;
+  $sendmail = sendViaSendmail($from, $raw);
+  if ($sendmail === '') return true;
+  $smtp = sendViaLocalSmtp($from, $to, $raw);
+  if ($smtp === '') return true;
+  error_log('hamnevesht: no way to send mail. PHP ' . PHP_VERSION . "; mail() refused; sendmail: {$sendmail}; smtp: {$smtp}");
   return false;
+}
+
+// Both return '' when the server took the message, otherwise why not.
+function sendViaSendmail(string $from, string $raw): string {
+  $bin = '/usr/sbin/sendmail';
+  if (!function_exists('proc_open')) return 'proc_open is off';
+  $proc = @proc_open([$bin, '-t', '-i', '-f', $from], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+  if (!is_resource($proc)) return 'could not start';
+  fwrite($pipes[0], str_replace("\r\n", "\n", $raw));
+  fclose($pipes[0]);
+  $out = trim(stream_get_contents($pipes[1]) . ' ' . stream_get_contents($pipes[2]));
+  fclose($pipes[1]);
+  fclose($pipes[2]);
+  $code = proc_close($proc);
+  return $code === 0 ? '' : "exit {$code} " . substr($out, 0, 200);
+}
+
+function sendViaLocalSmtp(string $from, string $to, string $raw, string $server = 'tcp://127.0.0.1:25'): string {
+  $socket = @stream_socket_client($server, $errno, $error, 8);
+  if (!$socket) return "connect: {$error}";
+  stream_set_timeout($socket, 8);
+  $say = function (?string $line, string $want) use ($socket): string {
+    if ($line !== null) fwrite($socket, $line . "\r\n");
+    do { $reply = (string)fgets($socket, 1024); } while (isset($reply[3]) && $reply[3] === '-');
+    return str_starts_with($reply, $want) ? '' : trim($reply ?: 'no reply');
+  };
+  $body = preg_replace('/^\./m', '..', rtrim($raw, "\r\n"));
+  $steps = [[null, '220'], ['EHLO parsabanitaba.ir', '250'], ["MAIL FROM:<{$from}>", '250'], ["RCPT TO:<{$to}>", '25'], ['DATA', '354'], [$body . "\r\n.", '250']];
+  foreach ($steps as [$line, $want]) {
+    $bad = $say($line, $want);
+    if ($bad !== '') { fclose($socket); return substr($bad, 0, 200); }
+  }
+  fwrite($socket, "QUIT\r\n");
+  fclose($socket);
+  return '';
 }
 
 // Easy to type from a mail: no 0/O or 1/l/I. About 57 bits.
