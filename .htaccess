@@ -17,6 +17,9 @@ RewriteRule ^(.*)$ https://parsabanitaba.ir/$1 [R=301,L,QSA]
   Header always set X-Permitted-Cross-Domain-Policies "none"
   Header always set Strict-Transport-Security "max-age=15552000" env=HTTPS
   Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+  # Only the live writing race in /hamnevesht/ may also reach the PeerJS server that connects its players
+  SetEnvIf Request_URI "^/hamnevesht(/|$)" HAMNEVESHT
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" env=HAMNEVESHT
 </IfModule>
 
 # Never serve the database, the config file, the data folder, the PHP includes or hidden files (the .well-known folder stays open).

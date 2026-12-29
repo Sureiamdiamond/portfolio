@@ -1106,7 +1106,9 @@ function enterRoomUI() {
   applyWritingModeUI();
   document.getElementById("topic-sync-hint").textContent = isGuest
     ? "میزبان در حال انتخاب موضوع و تنظیمات مسابقه است..."
-    : "انتخاب موضوع به‌صورت زنده برای همه اعضای اتاق نمایش داده می‌شود";
+    : "";
+  document.body.dataset.mode = state.mode || "";
+  document.getElementById("lobby-chat").open = false;
 }
 
 function updatePlayersUI() {
@@ -1124,22 +1126,17 @@ function updatePlayersUI() {
       const isMe = p.id === state.myPlayerId;
       card.className = "player-card connected";
       card.innerHTML = `
-        <span class="dot online"></span>
         <div class="player-avatar-sm">${p.avatar || "✍️"}</div>
         <div>
-          <strong>${p.name}${isMe ? " (شما)" : ""}</strong>
-          <small>${p.isHost ? "میزبان اتاق" : "عضو آماده مسابقه"}</small>
+          <strong>${p.name}${isMe && p.name !== "شما" ? " (شما)" : ""}</strong>
+          ${p.isHost ? "<small>میزبان</small>" : ""}
         </div>
       `;
     } else {
       card.className = "player-card waiting";
       card.innerHTML = `
-        <span class="dot"></span>
-        <div class="player-avatar-sm">➕</div>
-        <div>
-          <strong>جایگاه نویسنده ${i + 1}</strong>
-          <small>در انتظار پیوستن با کد اتاق...</small>
-        </div>
+        <div class="player-avatar-sm" aria-hidden="true"></div>
+        <small>جای خالی</small>
       `;
     }
     grid.appendChild(card);
@@ -1149,23 +1146,30 @@ function updatePlayersUI() {
     const canStart = connectedPlayers.length >= 2;
     startBtn.disabled = !canStart;
     startBtn.textContent = canStart
-      ? `شروع مسابقه (${connectedPlayers.length} نفر)!`
-      : "حداقل ۲ نفر برای شروع لازم است...";
+      ? "شروع مسابقه"
+      : "منتظر نفر دوم";
   } else {
     startBtn.disabled = true;
-    startBtn.textContent = `در انتظار شروع مسابقه توسط میزبان (${connectedPlayers.length}/${state.maxPlayers} نفر)...`;
+    startBtn.textContent = "منتظر شروع میزبان";
   }
 }
 
 function renderTopics() {
   const grid = document.getElementById("topic-grid");
   grid.innerHTML = "";
-  for (const topic of TOPICS) {
+  // A custom topic isn't in the ready list, so show it as the first row
+  const topics = TOPICS.some((t) => t.title === state.selectedTopic)
+    ? TOPICS
+    : [{ title: state.selectedTopic, desc: "موضوع دلخواه" }, ...TOPICS];
+  for (const topic of topics) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `topic-card ${state.selectedTopic === topic.title ? "selected" : ""}`;
     btn.disabled = state.mode === "guest";
-    btn.innerHTML = `<strong>${topic.title}</strong><span>${topic.desc}</span>`;
+    btn.setAttribute("aria-pressed", String(state.selectedTopic === topic.title));
+    btn.innerHTML = "<strong></strong><span></span>";
+    btn.querySelector("strong").textContent = topic.title;
+    btn.querySelector("span").textContent = topic.desc;
     btn.addEventListener("click", () => {
       state.selectedTopic = topic.title;
       renderTopics();
@@ -1208,20 +1212,20 @@ const MICRO_DURATIONS = [
 ];
 
 const STORY_WORD_GOALS = [
-  { val: 150, label: "۱۵۰ کلمه (چالش فوری)" },
-  { val: 250, label: "۲۵۰ کلمه (سریع)" },
-  { val: 500, label: "۵۰۰ کلمه (استاندارد)" },
-  { val: 1000, label: "۱۰۰۰ کلمه (فصل کامل)" },
-  { val: 2000, label: "۲۰۰۰ کلمه (ماراتن)" },
-  { val: 3000, label: "۳۰۰۰ کلمه (رمان کوتاه)" },
-  { val: 3500, label: "۳۵۰۰ کلمه (داستان بلند)" },
-  { val: 4000, label: "۴۰۰۰ کلمه (فوق ماراتن)" }
+  { val: 150, label: "۱۵۰ کلمه" },
+  { val: 250, label: "۲۵۰ کلمه" },
+  { val: 500, label: "۵۰۰ کلمه" },
+  { val: 1000, label: "۱۰۰۰ کلمه" },
+  { val: 2000, label: "۲۰۰۰ کلمه" },
+  { val: 3000, label: "۳۰۰۰ کلمه" },
+  { val: 3500, label: "۳۵۰۰ کلمه" },
+  { val: 4000, label: "۴۰۰۰ کلمه" }
 ];
 
 const SCIENTIFIC_WORD_GOALS = [
-  { val: 3400, label: "۳۴۰۰ کلمه (۱۵٪ کمتر از استاندارد)" },
-  { val: 4000, label: "۴۰۰۰ کلمه (استاندارد میانگین مقاله علمی)" },
-  { val: 4600, label: "۴۶۰۰ کلمه (۱۵٪ بیشتر از استاندارد)" }
+  { val: 3400, label: "۳۴۰۰ کلمه" },
+  { val: 4000, label: "۴۰۰۰ کلمه" },
+  { val: 4600, label: "۴۶۰۰ کلمه" }
 ];
 
 function applyWritingModeUI() {
@@ -1298,6 +1302,7 @@ document.getElementById("apply-custom-topic-btn").addEventListener("click", () =
   state.selectedTopic = val;
   renderTopics();
   syncRoomSettings();
+  input.value = "";
   showToast(`موضوع «${val}» انتخاب شد.`);
 });
 
@@ -2477,7 +2482,6 @@ function applyLanguage(lang) {
   const setPh = (id, val) => { const el = document.getElementById(id); if (el) el.placeholder = val; };
 
   setText("lang-toggle", t.lang_btn);
-  setText("copy-code-btn", t.copy_code);
   setText("copy-link-btn", t.copy_link);
   setText("arena-copy-link-btn", t.copy_link);
   setText("focus-mode-btn", t.focus_mode);
@@ -2531,7 +2535,7 @@ document.getElementById("spin-topic-btn")?.addEventListener("click", () => {
     if (step >= totalSteps) {
       clearInterval(spin);
       cards.forEach((c) => c.classList.remove("spinning"));
-      state.selectedTopic = TOPICS[idx].title;
+      state.selectedTopic = cards[idx].querySelector("strong").textContent;
       renderTopics();
       syncRoomSettings();
       playSound("alert");
@@ -2542,6 +2546,7 @@ document.getElementById("spin-topic-btn")?.addEventListener("click", () => {
 
 // 2. Lobby Mini Chat
 function appendChatMessage(author, text, isMe = false) {
+  if (!isMe) document.getElementById("lobby-chat").open = true;
   const box = document.getElementById("lobby-chat-messages");
   if (!box || !text.trim()) return;
   const empty = box.querySelector(".chat-empty");

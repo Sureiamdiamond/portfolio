@@ -10,9 +10,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20">
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
-  <script src="app.js?v=20" defer></script>
+  <link rel="stylesheet" href="styles.css?v=21">
+  <script src="peerjs.min.js?v=1.5.4" defer></script>
+  <script src="app.js?v=21" defer></script>
 </head>
 <body data-view="lobby" data-auth="guest">
   <header class="site-header">
@@ -163,51 +163,40 @@
 
     <!-- VIEW 2: ROOM & TOPIC SELECTION -->
     <section id="view-room" class="view" hidden>
-      <div class="container">
-        <div class="room-top">
-          <div>
-            <h2>انتخاب موضوع و تنظیمات کتاب</h2>
-          </div>
+      <div class="container room-page">
+        <div class="room-strip">
+          <div class="players-grid" id="room-players-grid" aria-label="نویسنده‌های اتاق"></div>
           <div class="room-code-box">
-            <span>کد اتاق:</span>
-            <strong id="display-room-code" dir="ltr">---</strong>
-            <button type="button" id="copy-code-btn" class="btn btn-outline btn-sm">کپی کد</button>
+            <button type="button" id="copy-code-btn" class="code-btn" title="کپی کد اتاق" aria-label="کپی کد اتاق"><strong id="display-room-code" dir="ltr">---</strong></button>
             <button type="button" id="copy-link-btn" class="btn btn-outline btn-sm">کپی لینک اتاق</button>
           </div>
         </div>
 
-        <div class="room-layout">
-          <div class="room-main">
-        <!-- Topic Selection -->
-        <div class="card room-section">
+        <section class="room-section">
           <div class="section-title-row">
-            <div>
-              <h3>موضوع کتاب</h3>
-              <span class="hint" id="topic-sync-hint">انتخاب موضوع به‌صورت زنده برای هر دو نفر نمایش داده می‌شود</span>
-            </div>
-            <button type="button" id="spin-topic-btn" class="btn btn-outline btn-sm">انتخاب تصادفی</button>
+            <h2>درباره چی بنویسیم؟</h2>
+            <button type="button" id="spin-topic-btn" class="text-btn">انتخاب تصادفی</button>
           </div>
+          <p class="hint" id="topic-sync-hint"></p>
           <div id="topic-grid" class="topic-grid"></div>
           <div class="custom-topic-row">
-            <input type="text" id="custom-topic-input" placeholder="یا موضوع دلخواه خودتان را اینجا بنویسید..." maxlength="90">
-            <button type="button" id="apply-custom-topic-btn" class="btn btn-outline btn-sm">انتخاب موضوع دلخواه</button>
+            <input type="text" id="custom-topic-input" placeholder="یا موضوع خودت را بنویس" aria-label="موضوع دلخواه" maxlength="90">
+            <button type="button" id="apply-custom-topic-btn" class="text-btn">ثبت موضوع</button>
           </div>
-        </div>
+        </section>
 
-        <!-- Match Settings -->
-        <div class="card room-section">
-          <h3>تنظیمات مسابقه</h3>
+        <section class="room-section" aria-label="تنظیمات مسابقه">
           <div class="settings-grid">
             <label class="field">
               <span>نوع نوشته</span>
               <select id="setting-writing-mode">
-                <option value="story" selected>📖 داستانی (کتاب / رمان)</option>
-                <option value="scientific">🔬 مقاله علمی (قالب آکادمیک)</option>
-                <option value="micro">⚡ داستان کلمه‌ای (چالش ۳ تا ۱۰ کلمه)</option>
+                <option value="story" selected>داستان</option>
+                <option value="scientific">مقاله علمی</option>
+                <option value="micro">داستان کلمه‌ای</option>
               </select>
             </label>
             <label class="field" id="field-micro-words" hidden>
-              <span>تعداد دقیق کلمات</span>
+              <span>تعداد کلمه</span>
               <select id="setting-micro-words">
                 <option value="3">۳ کلمه</option>
                 <option value="5">۵ کلمه</option>
@@ -217,28 +206,28 @@
               </select>
             </label>
             <label class="field">
-              <span>ظرفیت اتاق</span>
+              <span>ظرفیت</span>
               <select id="setting-max-players">
-                <option value="2">۲ نفره (دوئل)</option>
+                <option value="2">۲ نفره</option>
                 <option value="3">۳ نفره</option>
-                <option value="4" selected>۴ نفره (گروهی)</option>
+                <option value="4" selected>۴ نفره</option>
               </select>
             </label>
             <label class="field" id="field-word-goal">
-              <span>هدف تعداد کلمات</span>
+              <span>هدف</span>
               <select id="setting-word-goal">
-                <option value="150">۱۵۰ کلمه (چالش فوری)</option>
-                <option value="250">۲۵۰ کلمه (سریع)</option>
-                <option value="500" selected>۵۰۰ کلمه (استاندارد)</option>
-                <option value="1000">۱۰۰۰ کلمه (فصل کامل)</option>
-                <option value="2000">۲۰۰۰ کلمه (ماراتن)</option>
-                <option value="3000">۳۰۰۰ کلمه (رمان کوتاه)</option>
-                <option value="3500">۳۵۰۰ کلمه (داستان بلند)</option>
-                <option value="4000">۴۰۰۰ کلمه (فوق ماراتن)</option>
+                <option value="150">۱۵۰ کلمه</option>
+                <option value="250">۲۵۰ کلمه</option>
+                <option value="500" selected>۵۰۰ کلمه</option>
+                <option value="1000">۱۰۰۰ کلمه</option>
+                <option value="2000">۲۰۰۰ کلمه</option>
+                <option value="3000">۳۰۰۰ کلمه</option>
+                <option value="3500">۳۵۰۰ کلمه</option>
+                <option value="4000">۴۰۰۰ کلمه</option>
               </select>
             </label>
             <label class="field">
-              <span>مدت زمان مسابقه</span>
+              <span>زمان</span>
               <select id="setting-duration">
                 <option value="10">۱۰ دقیقه</option>
                 <option value="15" selected>۱۵ دقیقه</option>
@@ -255,36 +244,23 @@
               </select>
             </label>
           </div>
-        </div>
+        </section>
 
-          </div>
-          <aside class="room-side">
-        <!-- Players Status (2-4 Players Grid) -->
-        <h3 class="side-title">نویسنده‌های اتاق</h3>
-        <div class="players-grid" id="room-players-grid"></div>
-
-        <!-- Lobby Mini Chat -->
-        <div class="card room-section chat-card">
-          <div class="section-title-row">
-            <h3>چت سریع لابی</h3>
-            <span class="hint">برای هماهنگی و کری‌خوانی قبل از شروع</span>
-          </div>
+        <details id="lobby-chat" class="lobby-chat">
+          <summary>گفتگو با بقیه</summary>
           <div id="lobby-chat-messages" class="chat-messages">
-            <div class="chat-empty">هنوز پیامی ارسال نشده — سلام کن! 👋</div>
+            <div class="chat-empty">هنوز پیامی نیست.</div>
           </div>
           <form id="lobby-chat-form" class="chat-form">
             <input type="text" id="lobby-chat-input" placeholder="پیامت را بنویس..." maxlength="180" autocomplete="off">
-            <button type="submit" class="btn btn-primary btn-sm">ارسال</button>
+            <button type="submit" class="btn btn-outline btn-sm">ارسال</button>
           </form>
-        </div>
-
-          </aside>
-        </div>
+        </details>
 
         <div class="room-footer-actions">
           <div class="room-left-actions">
-            <button type="button" id="leave-room-btn" class="btn btn-ghost" data-i18n="leave_room">خروج از اتاق</button>
-            <button type="button" id="close-room-btn" class="btn btn-danger-outline" data-i18n="close_room">بستن کامل اتاق</button>
+            <button type="button" id="leave-room-btn" class="text-btn quiet" data-i18n="leave_room">خروج از اتاق</button>
+            <button type="button" id="close-room-btn" class="text-btn danger" data-i18n="close_room">بستن کامل اتاق</button>
           </div>
           <button type="button" id="start-match-btn" class="btn btn-primary btn-lg" disabled>
             شروع مسابقه نوشتن!
