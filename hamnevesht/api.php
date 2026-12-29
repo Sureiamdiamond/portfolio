@@ -176,7 +176,9 @@ function sendResetMail(string $to, string $username, string $token): bool {
     . implode('', array_map(fn($l) => '<p>' . htmlspecialchars($l) . '</p>', $lines))
     . '<p dir="ltr" style="font-family:monospace;font-size:26px;letter-spacing:3px;background:#eef2fc;border-radius:10px;padding:12px 16px;text-align:center">' . $token . '</p>'
     . '<p>' . $how . '</p>'
-    . '<p><a href="' . $link . '" style="display:inline-block;background:#1f3fae;color:#ffffff;padding:10px 22px;border-radius:10px;text-decoration:none">انتخاب رمز تازه</a></p>'
+    . '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:18px 0"><tr>'
+    . '<td bgcolor="#1f3fae" style="background:#1f3fae;border-radius:10px;padding:13px 28px;text-align:center">'
+    . '<a href="' . $link . '" style="color:#ffffff;font-weight:bold;text-decoration:none">انتخاب رمز تازه</a></td></tr></table>'
     . '<p style="font-size:14px;color:#5b6680">' . $end . '</p></div>';
   $from = resetMailFrom();
   $boundary = 'hn' . bin2hex(random_bytes(12));
