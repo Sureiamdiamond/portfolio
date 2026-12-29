@@ -1295,6 +1295,9 @@ $E = mc^2$
 ## منابع
 [1] نام نویسنده (سال). عنوان اثر. ناشر.`;
 
+document.getElementById("custom-topic-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.isComposing) document.getElementById("apply-custom-topic-btn").click();
+});
 document.getElementById("apply-custom-topic-btn").addEventListener("click", () => {
   const input = document.getElementById("custom-topic-input");
   const val = input.value.trim();

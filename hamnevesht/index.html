@@ -10,9 +10,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=21">
+  <link rel="stylesheet" href="styles.css?v=22">
   <script src="peerjs.min.js?v=1.5.4" defer></script>
-  <script src="app.js?v=21" defer></script>
+  <script src="app.js?v=22" defer></script>
 </head>
 <body data-view="lobby" data-auth="guest">
   <header class="site-header">
@@ -175,13 +175,13 @@
         <section class="room-section">
           <div class="section-title-row">
             <h2>درباره چی بنویسیم؟</h2>
-            <button type="button" id="spin-topic-btn" class="text-btn">انتخاب تصادفی</button>
+            <button type="button" id="spin-topic-btn" class="btn btn-outline btn-sm">انتخاب تصادفی</button>
           </div>
           <p class="hint" id="topic-sync-hint"></p>
           <div id="topic-grid" class="topic-grid"></div>
           <div class="custom-topic-row">
             <input type="text" id="custom-topic-input" placeholder="یا موضوع خودت را بنویس" aria-label="موضوع دلخواه" maxlength="90">
-            <button type="button" id="apply-custom-topic-btn" class="text-btn">ثبت موضوع</button>
+            <button type="button" id="apply-custom-topic-btn" class="btn btn-solid btn-sm">ثبت موضوع</button>
           </div>
         </section>
 
@@ -259,8 +259,8 @@
 
         <div class="room-footer-actions">
           <div class="room-left-actions">
-            <button type="button" id="leave-room-btn" class="text-btn quiet" data-i18n="leave_room">خروج از اتاق</button>
-            <button type="button" id="close-room-btn" class="text-btn danger" data-i18n="close_room">بستن کامل اتاق</button>
+            <button type="button" id="leave-room-btn" class="btn btn-outline" data-i18n="leave_room">خروج از اتاق</button>
+            <button type="button" id="close-room-btn" class="btn btn-danger-outline" data-i18n="close_room">بستن کامل اتاق</button>
           </div>
           <button type="button" id="start-match-btn" class="btn btn-primary btn-lg" disabled>
             شروع مسابقه نوشتن!
