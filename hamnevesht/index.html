@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="styles.css?v=31">
   <script src="peerjs.min.js?v=1.5.4" defer></script>
   <script src="book-pdf.js?v=1" defer></script>
-  <script src="app.js?v=31" defer></script>
+  <script src="app.js?v=32" defer></script>
 </head>
 <body data-view="lobby" data-auth="guest">
   <header class="site-header">
@@ -127,7 +127,7 @@
           <!-- Join Room -->
           <div class="card card-guest">
             <h2 data-i18n="join_title">ورود به اتاق رقیب</h2>
-            <p class="card-desc" data-i18n="join_desc">کد اتاقی که دوستت فرستاده را وارد کن و مستقیم وارد لابی انتخاب موضوع شو.</p>
+            <p class="card-desc" data-i18n="join_desc">کد اتاقی که دوستت فرستاده را وارد کن و مستقیم وارد صفحهٔ انتخاب موضوع شو.</p>
             <form id="join-room-form" class="stack-form">
               <label class="field">
                 <span data-i18n="writer_name_label">نام نویسنده (شما)</span>
@@ -362,7 +362,7 @@
               <button type="button" class="tool-btn" data-acad="keywords" title="درج کلیدواژه‌ها">کلیدواژه</button>
               <button type="button" class="tool-btn" data-acad="citation" title="درج ارجاع">[1] ارجاع</button>
               <button type="button" class="tool-btn" data-acad="formula" title="فرمول ریاضی">$LaTeX$</button>
-              <button type="button" class="tool-btn" data-acad="table" title="درج جدول Markdown">جدول</button>
+              <button type="button" class="tool-btn" data-acad="table" title="درج جدول">جدول</button>
               <button type="button" class="tool-btn" data-acad="footnote" title="درج پاورقی">پاورقی</button>
               <button type="button" class="tool-btn" data-acad="reference" title="افزودن منبع">منبع</button>
               <button type="button" class="tool-btn" data-acad="template" title="درج قالب کامل مقاله">قالب کامل</button>
@@ -410,7 +410,7 @@
 
             <form id="profile-form" class="stack-form">
               <div class="field">
-                <span>انتخاب آواتار</span>
+                <span>انتخاب تصویر</span>
                 <div class="avatar-picker" id="avatar-picker"></div>
               </div>
               <label class="field">
@@ -418,7 +418,7 @@
                 <input type="text" id="profile-name-input" placeholder="نام مورد نظر خود را وارد کنید" required maxlength="24">
               </label>
               <label class="field">
-                <span>معرفی کوتاه (بیو)</span>
+                <span>معرفی کوتاه</span>
                 <input type="text" id="profile-bio-input" placeholder="عاشق داستان‌های معمایی و علمی‌تخیلی..." maxlength="80">
               </label>
               <label class="field" id="profile-email-field">
@@ -447,13 +447,13 @@
               </div>
               <div class="stat-tile">
                 <strong id="pstat-achievements">0/8</strong>
-                <span>اچیومنت‌ها</span>
+                <span>نشان‌ها</span>
               </div>
             </div>
 
             <div class="card">
               <div class="section-title-row">
-                <h3>اچیومنت‌ها و نشان‌ها</h3>
+                <h3>نشان‌ها</h3>
                 <span class="hint">با نوشتن بیشتر، نشان‌های جدید باز می‌شوند</span>
               </div>
               <div id="achievements-grid" class="achievements-grid"></div>
@@ -553,7 +553,7 @@
       <p id="download-book-title" class="result-subtitle"></p>
       <div class="download-options">
         <button type="button" id="download-pdf-btn" class="btn btn-primary btn-lg">PDF، برای خواندن و چاپ</button>
-        <button type="button" id="download-md-btn" class="btn btn-outline btn-lg">Markdown، برای ویرایش</button>
+        <button type="button" id="download-md-btn" class="btn btn-outline btn-lg">فایل متنی، برای ویرایش</button>
         <button type="button" id="download-cancel-btn" class="btn btn-ghost">انصراف</button>
       </div>
     </div>
@@ -569,7 +569,7 @@
       </div>
 
       <h2 id="auth-modal-title" class="auth-title">ورود به حساب هم‌نوشت</h2>
-      <p id="auth-modal-sub" class="auth-sub">برای دسترسی به پروفایل، تاریخچه کتاب‌ها و اچیومنت‌ها وارد شو.</p>
+      <p id="auth-modal-sub" class="auth-sub">برای دسترسی به پروفایل، تاریخچه کتاب‌ها و نشان‌ها وارد شو.</p>
       <div id="auth-error" class="auth-error" hidden></div>
 
       <!-- Login Form -->
@@ -634,7 +634,7 @@
           <small id="email-hint" class="field-hint" data-i18n="email_hint">بدون ایمیل، رمز فراموش‌شده قابل بازیابی نیست.</small>
         </label>
         <div class="field">
-          <span>انتخاب آواتار</span>
+          <span>انتخاب تصویر</span>
           <div class="avatar-picker" id="signup-avatar-picker"></div>
         </div>
         <button type="submit" class="btn btn-primary btn-lg">ساخت حساب کاربری</button>

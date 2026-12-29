@@ -22,7 +22,7 @@ function respond(array $data, int $status = 200): void {
 }
 
 if (!file_exists(__DIR__ . '/config.php')) {
-  respond(['ok' => false, 'error' => 'فایل config.php روی هاست تنظیم نشده است.'], 500);
+  respond(['ok' => false, 'error' => 'سایت الان در دسترس نیست. کمی بعد دوباره امتحان کن.'], 500);
 }
 
 require_once __DIR__ . '/config.php';
@@ -38,7 +38,7 @@ try {
     ]
   );
 } catch (Throwable $e) {
-  respond(['ok' => false, 'error' => 'خطا در اتصال به دیتابیس. تنظیمات config.php را بررسی کنید.'], 500);
+  respond(['ok' => false, 'error' => 'سایت الان در دسترس نیست. کمی بعد دوباره امتحان کن.'], 500);
 }
 
 function readJsonBody(): array {
@@ -322,6 +322,12 @@ if ($action === 'signup' && $method === 'POST') {
   if ($check->fetch()) {
     respond(['ok' => false, 'error' => 'این نام کاربری یا ایمیل قبلاً ثبت شده است. از تب «ورود» وارد شو.'], 409);
   }
+  $emailToCheck = $email !== '' ? $email : (strpos($identifier, '@') !== false ? $identifier : '');
+  if ($emailToCheck !== '') {
+    $taken = $pdo->prepare('SELECT id FROM hamghalam_users WHERE identifier = ? OR email = ?');
+    $taken->execute([$emailToCheck, $emailToCheck]);
+    if ($taken->fetch()) respond(['ok' => false, 'error' => 'این ایمیل قبلاً برای حساب دیگری ثبت شده است.'], 409);
+  }
 
   $now = (int)(microtime(true) * 1000);
   $hash = password_hash($password, PASSWORD_DEFAULT);
@@ -352,11 +358,16 @@ if ($action === 'login' && $method === 'POST') {
     respond(['ok' => false, 'error' => 'نام کاربری و رمز عبور الزامی است.'], 400);
   }
 
-  $stmt = $pdo->prepare('SELECT * FROM hamghalam_users WHERE identifier = ?');
-  $stmt->execute([$identifier]);
-  $user = $stmt->fetch();
+  ensureResetSchema($pdo);
+  // The username first, then accounts that carry this address as their recovery email.
+  $stmt = $pdo->prepare('SELECT * FROM hamghalam_users WHERE identifier = ? OR (email <> "" AND email = ?) ORDER BY identifier = ? DESC, id LIMIT 5');
+  $stmt->execute([$identifier, $identifier, $identifier]);
+  $user = false;
+  foreach ($stmt->fetchAll() as $row) {
+    if (password_verify($password, $row['password_hash'])) { $user = $row; break; }
+  }
 
-  if (!$user || !password_verify($password, $user['password_hash'])) {
+  if (!$user) {
     // The emailed temporary password doesn't sign in: it only opens "choose a new password".
     ensureResetSchema($pdo);
     $temp = $pdo->prepare('SELECT r.id FROM hamghalam_resets r JOIN hamghalam_users u ON u.id = r.user_id
@@ -470,6 +481,11 @@ if ($action === 'update_profile' && $method === 'POST') {
     $email = cleanEmail($body['email']);
     if ($email === null) respond(['ok' => false, 'error' => 'این ایمیل درست به نظر نمی‌رسد.'], 400);
     ensureResetSchema($pdo);
+    if ($email !== '' && $email !== ($current['email'] ?? '')) {
+      $taken = $pdo->prepare('SELECT id FROM hamghalam_users WHERE (identifier = ? OR email = ?) AND id <> ?');
+      $taken->execute([$email, $email, $uid]);
+      if ($taken->fetch()) respond(['ok' => false, 'error' => 'این ایمیل قبلاً برای حساب دیگری ثبت شده است.'], 409);
+    }
     $pdo->prepare('UPDATE hamghalam_users SET email = ? WHERE id = ?')->execute([$email, $uid]);
     if ($email !== ($current['email'] ?? '')) {
       // Links already sent to the old address stop working.
@@ -488,7 +504,7 @@ if ($action === 'update_profile' && $method === 'POST') {
 
 if ($action === 'save_room' && $method === 'POST') {
   $uid = currentUserId();
-  if (!$uid) respond(['ok' => false, 'error' => 'برای ذخیره آنلاین ابتدا وارد حساب کاربری شو.'], 401);
+  if (!$uid) respond(['ok' => false, 'error' => 'برای ذخیره، اول وارد حسابت شو.'], 401);
 
   $b = readJsonBody();
   $roomCode = strtoupper(trim((string)($b['roomCode'] ?? '')));
@@ -614,8 +630,17 @@ if ($action === 'like_story' && $method === 'POST') {
   ensureGalleryTable($pdo);
   $b = readJsonBody();
   $id = (int)($b['id'] ?? 0);
-  if ($id <= 0) respond(['ok' => false, 'error' => 'شناسه نامعتبر است.'], 400);
-  if (empty($_SESSION['liked'][$id])) {
+  if ($id <= 0) respond(['ok' => false, 'error' => 'این مورد پیدا نشد.'], 400);
+  $uid = currentUserId();
+  $first = empty($_SESSION['liked'][$id]);
+  if ($uid) {
+    // Remembered per account, so logging out and in again doesn't add another like.
+    $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_likes (user_id INT NOT NULL, story_id INT NOT NULL, PRIMARY KEY (user_id, story_id))');
+    $mark = $pdo->prepare('INSERT IGNORE INTO hamghalam_likes (user_id, story_id) VALUES (?, ?)');
+    $mark->execute([$uid, $id]);
+    $first = $first && $mark->rowCount() === 1;
+  }
+  if ($first) {
     $stmt = $pdo->prepare('UPDATE hamghalam_gallery SET likes = likes + 1 WHERE id = ?');
     $stmt->execute([$id]);
     $_SESSION['liked'][$id] = true;
@@ -626,4 +651,4 @@ if ($action === 'like_story' && $method === 'POST') {
   respond(['ok' => true, 'likes' => (int)($row['likes'] ?? 0)]);
 }
 
-respond(['ok' => false, 'error' => 'درخواست نامعتبر است.'], 404);
+respond(['ok' => false, 'error' => 'این کار انجام نشد. دوباره امتحان کن.'], 404);

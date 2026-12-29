@@ -58,7 +58,7 @@ async function apiRequest(action, body = null) {
     throw new Error("API_UNAVAILABLE");
   }
   if (!res.ok || !data.ok) {
-    const err = new Error(data?.error || "خطا در ارتباط با سرور");
+    const err = new Error(data?.error || "ارتباط برقرار نشد. کمی بعد دوباره امتحان کن.");
     err.status = res.status;
     throw err;
   }
@@ -418,8 +418,7 @@ function saveProfile(profileUpdates) {
     remoteAuth.user = { ...remoteAuth.user, ...profileUpdates, updatedAt: Date.now() };
     syncProfileHeaderAndInputs();
     checkAndNotifyAchievements();
-    apiRequest("update_profile", profileUpdates).catch(() => {});
-    return;
+    return apiRequest("update_profile", profileUpdates);
   }
   const uid = getCurrentUserId();
   if (!uid) return;
@@ -524,7 +523,7 @@ function checkAndNotifyAchievements() {
       try { localStorage.setItem(userKey("ach"), JSON.stringify(nowUnlocked)); } catch {}
     }
     const first = ACHIEVEMENTS.find((a) => a.id === newly[0]);
-    if (first) showToast(`🎉 اچیومنت جدید باز شد: ${first.icon} ${first.title}`);
+    if (first) showToast(`🎉 نشان تازه باز شد: ${first.icon} ${first.title}`);
   }
 }
 
@@ -605,7 +604,7 @@ function renderProfileView() {
       past_won: { text: "برنده 🏆 · دور قبلی", cls: "won" }
     };
     const st = statusMap[item.status] || statusMap.active;
-    const dateStr = item.updatedAt ? new Date(item.updatedAt).toLocaleDateString("fa-IR") : "";
+    const dateStr = item.updatedAt ? new Date(item.updatedAt).toLocaleDateString(currentLang === "en" ? "en-GB" : "fa-IR") : "";
 
     const row = document.createElement("div");
     row.className = "history-item";
@@ -621,7 +620,7 @@ function renderProfileView() {
         </div>
       </div>
       <div class="history-actions">
-        ${hasLeft(item) ? "" : `<button type="button" class="btn btn-primary btn-sm" data-resume-code="${escapeHtml(item.roomCode)}">ادامه نوشتن</button>
+        ${hasLeft(item) ? "" : `<button type="button" class="btn btn-primary btn-sm" data-resume-code="${escapeHtml(item.roomCode)}">${isOver(item) ? "برگشت به اتاق" : "ادامه نوشتن"}</button>
         <button type="button" class="btn btn-outline btn-sm" data-leave-code="${escapeHtml(item.roomCode)}">ترک اتاق</button>`}
         <button type="button" class="btn btn-outline btn-sm" data-download-code="${escapeHtml(item.roomCode)}">دانلود</button>
         <button type="button" class="btn btn-ghost btn-sm" data-delete-code="${escapeHtml(item.roomCode)}">حذف</button>
@@ -710,6 +709,8 @@ const hasLeft = (item) => ["left", "left_won", "closed", "past", "past_won"].inc
 const isWin = (item) => ["won", "left_won", "past_won"].includes(item.status);
 
 // The newest room you haven't left
+const isOver = (item) => ["won", "lost", "tie"].includes(item.status);
+
 function latestRoom() {
   return loadHistory().filter((h) => !hasLeft(h)).sort((x, y) => (y.updatedAt || 0) - (x.updatedAt || 0))[0] || null;
 }
@@ -767,6 +768,10 @@ function renderResumeBanner() {
   const words = (saved.chapters || []).reduce((s, c) => s + countWords(c.content || ""), 0);
   info.textContent = `اتاق ${saved.roomCode} • موضوع: «${saved.selectedTopic}» • ${words} کلمه نوشته‌شده`;
   banner.dataset.code = saved.roomCode;
+  // A finished race is something to go back into (the host may start another), not to continue.
+  const over = isOver(latestRoom());
+  banner.querySelector("strong").textContent = over ? "آخرین مسابقه‌ات" : "مسابقه ناتمام داری!";
+  document.getElementById("resume-last-btn").textContent = over ? "برگشت به اتاق" : I18N[currentLang].resume_btn;
   banner.hidden = false;
   banner.style.display = "flex";
 }
@@ -784,7 +789,8 @@ function connectAsHost() {
 
   peer.on("connection", (incomingConn) => {
     const activeCount = state.players.filter((p) => p.connected).length;
-    if (activeCount >= state.maxPlayers) {
+    // One spare: a guest who reloaded may still be counted. guest_hello does the exact check.
+    if (activeCount > state.maxPlayers) {
       incomingConn.on("open", () => {
         try { incomingConn.send({ type: "room_full", maxPlayers: state.maxPlayers }); } catch {}
         setTimeout(() => { try { incomingConn.close(); } catch {} }, 300);
@@ -831,7 +837,7 @@ function connectAsHost() {
 
   const current = peer;
   peer.on("error", (err) => {
-    setConnectionPill(`اتاق ${state.roomCode} (حالت محلی)`);
+    setConnectionPill(`اتاق ${state.roomCode} (فقط روی همین دستگاه)`);
     if (err?.type === "unavailable-id") {
       setTimeout(() => {
         if (peer !== current || state.mode !== "host") return;
@@ -1737,8 +1743,8 @@ function switchAuthTab(tab) {
   document.querySelector(".auth-tabs").hidden = !isLogin && tab !== "signup";
   authErrorEl.hidden = true;
   const [title, sub] = {
-    login: ["ورود به حساب هم‌نوشت", "برای دسترسی به پروفایل، تاریخچه کتاب‌ها و اچیومنت‌ها وارد شو."],
-    signup: ["ثبت‌نام نویسنده جدید", "حساب خودت را بساز تا همه کتاب‌ها، مسابقات و اچیومنت‌هایت ذخیره شوند."],
+    login: ["ورود به حساب هم‌نوشت", "برای دسترسی به پروفایل، تاریخچه کتاب‌ها و نشان‌ها وارد شو."],
+    signup: ["ثبت‌نام نویسنده جدید", "حساب خودت را بساز تا همه کتاب‌ها، مسابقات و نشان‌هایت ذخیره شوند."],
     forgot: [t.forgot_title, t.forgot_sub],
     sent: [t.sent_title, t.sent_sub],
     reset: [t.reset_title, t.reset_sub]
@@ -1884,7 +1890,11 @@ signupForm.addEventListener("submit", async (e) => {
 
   const hasUpper = /[A-Z]/.test(password);
   const hasLower = /[a-z]/.test(password);
-  if (!name || !identifier || password.length < 6 || !hasUpper || !hasLower) {
+  if (!name || !identifier) {
+    showAuthError("نام نویسنده و نام کاربری را بنویس.");
+    return;
+  }
+  if (password.length < 6 || !hasUpper || !hasLower) {
     showAuthError("رمز عبور باید حداقل ۶ کاراکتر و شامل یک حرف بزرگ و یک حرف کوچک انگلیسی باشد.");
     return;
   }
@@ -2041,18 +2051,27 @@ document.getElementById("profile-back-btn").addEventListener("click", () => {
   showView("lobby");
 });
 
-document.getElementById("profile-form").addEventListener("submit", (e) => {
+document.getElementById("profile-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = document.getElementById("profile-name-input").value.trim();
   const bio = document.getElementById("profile-bio-input").value.trim();
   if (!name) return;
-  saveProfile({
+  const before = remoteAuth.user?.email || "";
+  const saving = saveProfile({
     name,
     bio,
     ...(remoteAuth.enabled ? { email: document.getElementById("profile-email-input").value.trim().toLowerCase() } : {}),
     avatar: selectedAvatar,
     updatedAt: Date.now()
   });
+  try {
+    await saving;
+  } catch (err) {
+    if (remoteAuth.user) remoteAuth.user.email = before;
+    renderProfileView();
+    showToast(err.message);
+    return;
+  }
   renderProfileView();
   showToast("پروفایل نویسندگی تو ذخیره شد!");
 });
@@ -2234,6 +2253,7 @@ function launchArena(isResume = false) {
       : (state.writingMode === "micro" ? `داستان ${state.microWords} کلمه‌ای` : "فصل اول");
     state.chapters = [{ id: 1, title: initialTitle, content: initialContent }];
     state.activeChapterId = 1;
+    if (state.mode === "demo") restoreSoloDraft();
     state.players.forEach((p) => { p.words = 0; p.isTyping = false; p.isDone = false; });
   } else {
     const pctNow = state.wordGoal > 0 ? (state.myWords / state.wordGoal) * 100 : 0;
@@ -2343,6 +2363,7 @@ function loadActiveChapter() {
   const ch = getActiveChapter();
   document.getElementById("chapter-title-input").value = ch.title;
   document.getElementById("book-editor").value = ch.content;
+  updateEditorStats();
 }
 
 document.getElementById("add-chapter-btn").addEventListener("click", () => {
@@ -2362,21 +2383,23 @@ const bookTitleEl = document.getElementById("book-title-input");
 
 bookTitleEl.addEventListener("input", () => {
   state.bookTitle = bookTitleEl.value;
+  saveDraftLocally();
 });
 
 chapterTitleEl.addEventListener("input", () => {
   const ch = getActiveChapter();
   ch.title = chapterTitleEl.value;
   renderChapters();
+  saveDraftLocally();
 });
 
 // The story has to be typed: nothing can be pasted or dragged in.
 ["paste", "drop", "beforeinput"].forEach((type) => {
-  editorEl.addEventListener(type, (e) => {
+  [editorEl, chapterTitleEl, bookTitleEl].forEach((field) => field.addEventListener(type, (e) => {
     if (type === "beforeinput" && !/^insertFrom(Paste|Drop)/.test(e.inputType)) return;
     e.preventDefault();
     if (type !== "beforeinput") showToast(I18N[currentLang].no_paste);
-  });
+  }));
 });
 
 editorEl.addEventListener("input", () => {
@@ -2567,11 +2590,23 @@ function updateOpponentUI() {
   }
 }
 
+// Solo practice has no room to save into: its draft stays in this browser until the race is finished.
+function restoreSoloDraft() {
+  try {
+    const draft = JSON.parse(localStorage.getItem(userKey("solo_draft")) || "null");
+    if (!draft?.chapters?.some((c) => c.content)) return;
+    state.bookTitle = draft.title || state.bookTitle;
+    state.chapters = draft.chapters;
+    state.activeChapterId = draft.chapters[0].id;
+    showToast("نوشتهٔ تمرین قبلی‌ات برگشت.");
+  } catch {}
+}
+
 function saveDraftLocally() {
   try {
     saveRoomSession();
-    localStorage.setItem(
-      "hamketab_last_draft",
+    if (state.mode === "demo") localStorage.setItem(
+      userKey("solo_draft"),
       JSON.stringify({
         title: state.bookTitle,
         topic: state.selectedTopic,
@@ -2701,7 +2736,7 @@ document.getElementById("download-pdf-btn").addEventListener("click", async (e) 
     showToast("PDF کتاب دانلود شد!");
   } catch {
     downloadModal.close();
-    showToast("ساخت PDF انجام نشد. نسخه Markdown را دانلود کن.");
+    showToast("ساخت PDF انجام نشد. فایل متنی را دانلود کن.");
   } finally {
     btn.disabled = false;
     btn.textContent = label;
@@ -2765,12 +2800,16 @@ function openResultModal(customSubtitle) {
   if (topWinners.length === 1 && myRank === 0) {
     outcome = reached ? "تبریک! اول از همه به هدف رسیدی 🏆" : "تبریک! بیشترین نوشته مال تو بود و برنده شدی 🏆";
     status = "won";
-  } else if (topWinners.length === 1 || (topWinners.length > 1 && !topWinners.some((p) => p.id === state.myPlayerId))) {
+  } else if (topWinners.length === 1) {
     outcome = reached ? `${sorted[0].name} اول به هدف رسید و برنده شد.` : `${sorted[0].name} بیشتر از همه نوشت و برنده شد.`;
     status = "lost";
   }
 
+  if (!sorted.some((p) => (p.words || 0) > 0)) outcome = "این دور کسی چیزی ننوشت.";
+  else if (topWinners.length > 1 && !topWinners.some((p) => p.id === state.myPlayerId)) outcome = "مساوی شد! چند نفر با هم اول شدند.";
+
   saveRoomSession(status);
+  if (state.mode === "demo") localStorage.removeItem(userKey("solo_draft"));
   document.getElementById("result-subtitle").textContent = customSubtitle ? `${customSubtitle} — ${outcome}` : outcome;
 
   // Share my story excerpt for Showcase & Voting
@@ -2991,7 +3030,7 @@ const I18N = {
     create_title: "ساخت اتاق جدید",
     create_desc: "یک اتاق اختصاصی بساز و کد یا لینک آن را برای دوستت بفرست تا وارد مسابقه شود.",
     join_title: "ورود به اتاق رقیب",
-    join_desc: "کد اتاقی که دوستت فرستاده را وارد کن و مستقیم وارد لابی انتخاب موضوع شو.",
+    join_desc: "کد اتاقی که دوستت فرستاده را وارد کن و مستقیم وارد صفحهٔ انتخاب موضوع شو.",
     writer_name_label: "نام نویسنده (شما)",
     room_code_label: "کد اتاق",
     create_btn: "ساخت اتاق مسابقه",
@@ -3023,7 +3062,7 @@ const I18N = {
     voted: "رأی دادی",
     no_text: "متنی نوشته نشده است.",
     read_story: "خواندن کامل داستان",
-    download_story: "دانلود (PDF یا MD)",
+    download_story: "دانلود",
     gallery_title: "برترین نویسندگان و گالری داستان‌ها",
     gallery_back: "بازگشت به صفحه اصلی",
     lb_title: "برترین نویسندگان",
@@ -3031,8 +3070,8 @@ const I18N = {
     stories_title: "داستان‌های منتشرشده",
     stories_hint: "داستان‌های برتر را بخوان و لایک کن",
     loading: "در حال بارگذاری...",
-    lb_offline: "برای نمایش رتبه‌بندی جهانی از روی هاست PHP وارد شو.",
-    gallery_offline: "برای نمایش گالری عمومی از روی هاست PHP وارد شو.",
+    lb_offline: "رتبه‌بندی الان در دسترس نیست. کمی بعد دوباره امتحان کن.",
+    gallery_offline: "گالری الان در دسترس نیست. کمی بعد دوباره امتحان کن.",
     lb_empty: "هنوز نویسنده‌ای ثبت نشده.",
     lb_error: "خطا در دریافت جدول برترین‌ها.",
     gallery_empty: "هنوز داستانی منتشر نشده — اولین نفر باش!",
@@ -3155,8 +3194,8 @@ const I18N = {
     stories_title: "Published stories",
     stories_hint: "Read the best stories and like them",
     loading: "Loading...",
-    lb_offline: "The global ranking needs the online server.",
-    gallery_offline: "The public gallery needs the online server.",
+    lb_offline: "The ranking isn't available right now.",
+    gallery_offline: "The gallery isn't available right now.",
     lb_empty: "No writers yet.",
     lb_error: "Couldn't load the ranking.",
     gallery_empty: "No stories yet. Be the first!",
@@ -3583,7 +3622,7 @@ document.getElementById("modal-publish-btn")?.addEventListener("click", async ()
       showToast(err.message);
     }
   } else {
-    showToast("انتشار آنلاین وقتی روی هاست PHP هستی فعال است.");
+    showToast("انتشار الان ممکن نیست. کمی بعد دوباره امتحان کن.");
   }
 });
 
@@ -3701,3 +3740,305 @@ document.getElementById("gallery-back-btn")?.addEventListener("click", () => {
   };
   requestAnimationFrame(frame);
 })();
+
+// English mode: most screens are written in Persian, so translate what reaches the page.
+// Only exact phrases and known patterns change; what people type (stories, chat, names) is left alone.
+const EN_TEXT = Object.fromEntries(`
+پایان مسابقه هم‌نوشت|Race over
+نتیجه مسابقه|Results
+🔄 مسابقه دوباره!|🔄 Race again!
+🌐 انتشار در گالری|🌐 Publish to gallery
+دانلود کتاب|Download book
+ادامه ویرایش|Keep editing
+صفحه اصلی|Home
+خروج از اتاق|Leave the room
+تأیید|OK
+انصراف|Cancel
+PDF، برای خواندن و چاپ|PDF, to read and print
+فایل متنی، برای ویرایش|Text file, to edit
+ورود|Log in
+ثبت‌نام|Sign up
+ورود به حساب هم‌نوشت|Log in to Hamnevesht
+برای دسترسی به پروفایل، تاریخچه کتاب‌ها و نشان‌ها وارد شو.|Log in to see your profile, books and badges.
+ثبت‌نام نویسنده جدید|New writer
+حساب خودت را بساز تا همه کتاب‌ها، مسابقات و نشان‌هایت ذخیره شوند.|Create an account to keep your books, races and badges.
+نام کاربری یا ایمیل|Username or email
+رمز عبور|Password
+نمایش|Show
+پنهان|Hide
+ورود به حساب|Log in
+ساخت حساب کاربری|Create account
+نام نویسنده (نام نمایشی)|Writer name (shown to others)
+انتخاب تصویر|Choose a picture
+نام مورد نظر خود را وارد کنید|Your writer name
+نام کاربری یا ایمیل خود را وارد کنید|Username or email
+رمز عبور خود را وارد کنید|Your password
+گالری و برترین نویسندگان|Gallery and top writers
+تغییر تم|Change theme
+تغییر تم روشن و تاریک|Light or dark
+تغییر زبان / Language|Language
+تغییر زبان / Switch language|Switch language
+نویسنده‌های اتاق|Writers in the room
+کپی کد اتاق|Copy room code
+یا موضوع خودت را بنویس|Or write your own topic
+موضوع دلخواه|Your own topic
+تنظیمات مسابقه|Race settings
+پیامت را بنویس...|Write a message...
+ارسال چالش ناگهانی برای همه|Send everyone a surprise challenge
+بستن|Close
+عنوان کتابت را بنویس...|Your book title...
+عنوان این فصل (مثلاً: فصل اول — آغاز ماجرا)|Chapter title
+ابزارهای نوشتن کتاب|Writing tools
+سرتیتر|Heading
+پررنگ|Bold
+کج|Italic
+نقل‌قول|Quote
+«نقل‌قول»|“Quote”
+دیالوگ|Dialogue
+— دیالوگ|— Dialogue
+جداکننده صحنه|Scene break
+کوچک کردن فونت|Smaller text
+بزرگ کردن فونت|Larger text
+داستانت را از اینجا شروع کن... هر کلمه‌ای که می‌نویسی، پیشرفتت زنده محاسبه می‌شود و رقیبت می‌بیند در حال نوشتن هستی!|Start your story here... every word counts live, and the others see you writing.
+عاشق داستان‌های معمایی و علمی‌تخیلی...|I love mysteries and science fiction...
+درباره چی بنویسیم؟|What shall we write about?
+انتخاب تصادفی|Surprise me
+ثبت موضوع|Use topic
+نوع نوشته|Kind
+داستان|Story
+مقاله علمی|Paper
+داستان کلمه‌ای|Micro story
+ظرفیت|Writers
+هدف|Goal
+زمان|Time
+گفتگو با بقیه|Chat
+هنوز پیامی نیست.|No messages yet.
+ارسال|Send
+جای خالی|Empty seat
+میزبان|Host
+منتظر نفر دوم|Waiting for a second writer
+شروع مسابقه|Start the race
+شروع مسابقه نوشتن!|Start writing!
+منتظر شروع میزبان|Waiting for the host
+میزبان در حال انتخاب موضوع و تنظیمات مسابقه است...|The host is choosing the topic and settings...
+اتاق ساخته شد! تا ۴ نفر می‌توانند با کد اتاق وارد شوند.|Room created! Up to 4 can join with the code.
+موضوع مسابقه:|Topic:
+زمان باقی‌مانده|Time left
+جدول زنده مسابقه|Live ranking
+زنده|Live
+در حال نوشتن|Writing
+در حال فکر کردن...|Thinking...
+نوشتنش تمام شد ✓|Finished ✓
+فصل‌های کتاب|Chapters
+فصل اول|Chapter one
+ذخیره شد ✓|Saved ✓
+ذخیره خودکار فعال|Autosave on
+کلمه|words
+کاراکتر|characters
+پاراگراف|paragraphs
+زمان مطالعه:|Reading time:
+دقیقه|min
+⚡ چالش ناگهانی|⚡ Surprise challenge
+پایان مسابقه برای همه|End the race for everyone
+نتیجه نهایی برای همه اعضا نمایش داده می‌شود.|Everyone will see the final result.
+این اتاق و متن کتابت به‌صورت خودکار در|This room and your text are saved in your
+تاریخچه پروفایل|profile history
+ذخیره می‌شود و هر وقت بخواهی می‌توانی از آنجا ادامه‌اش بدهی.|, and you can pick them up from there any time.
+بله، پایان مسابقه|Yes, end the race
+رفتن به پروفایل|Go to profile
+بله، برو به پروفایل|Yes, go to profile
+این اتاق در تاریخچه پروفایلت ذخیره شده است. می‌خواهی به صفحه پروفایل بروی؟|This room is saved in your history. Go to your profile?
+اتاق فعلی در تاریخچه حسابت ذخیره شده است. مطمئنی می‌خواهی خارج شوی؟|This room is saved in your history. Log out?
+📖 خواندن داستان‌ها و رأی خلاقیت|📖 Read the stories and vote
+برنده را تعداد کلمات مشخص می‌کند. رأی ستاره‌ای «خلاق‌ترین داستان» را انتخاب می‌کند.|Word count decides the winner. Stars pick the most creative story.
+خواندن کامل داستان|Read the whole story
+دانلود|Download
+پایان مسابقه اعلام شد!|The host ended the race!
+زمان مسابقه به پایان رسید!|Time is up!
+مساوی شدید! همه عالی نوشتید.|A tie! Great writing, everyone.
+این دور کسی چیزی ننوشت.|Nobody wrote anything this round.
+مساوی شد! چند نفر با هم اول شدند.|A tie for first place.
+تبریک! اول از همه به هدف رسیدی 🏆|You reached the goal first 🏆
+تبریک! بیشترین نوشته مال تو بود و برنده شدی 🏆|You wrote the most and won 🏆
+داستانت در گالری عمومی هم‌نوشت منتشر شد! 🌐|Your story is in the public gallery 🌐
+پروفایل نویسنده|Writer profile
+بازگشت به صفحه اصلی|Back to home
+نویسنده تازه‌کار|New writer
+داستان‌نویس|Storyteller
+رمان‌نویس حرفه‌ای|Seasoned novelist
+استاد قلم 👑|Master of the pen 👑
+نام نویسنده|Writer name
+معرفی کوتاه|Short bio
+ایمیل برای بازیابی رمز|Recovery email
+ذخیره تغییرات پروفایل|Save profile
+پروفایل نویسندگی تو ذخیره شد!|Profile saved!
+خروج از حساب کاربری|Log out
+از حساب کاربری خارج شدی.|You are logged out.
+کل کلمات|Words
+مسابقات|Races
+پیروزی‌ها|Wins
+نشان‌ها|Badges
+با نوشتن بیشتر، نشان‌های جدید باز می‌شوند|Write more to unlock new badges
+اولین گام|First step
+اولین گام ✓|First step ✓
+پروفایل نویسندگی خودت را ساختی|You made your writer profile
+شروع داستان|Story begins
+شروع داستان ✓|Story begins ✓
+حداقل ۱۰۰ کلمه در مجموع نوشتی|100 words written in total
+قلم روان|Flowing pen
+قلم روان ✓|Flowing pen ✓
+۵۰۰ کلمه یا بیشتر در یک کتاب نوشتی|500 words or more in one book
+اولین پیروزی|First win
+اولین پیروزی ✓|First win ✓
+برنده یک مسابقه دو نفره شدی|You won a race
+فصل‌ساز|Chapter maker
+فصل‌ساز ✓|Chapter maker ✓
+کتابی با حداقل ۳ فصل نوشتی|A book with 3 chapters or more
+نویسنده پرکار|Prolific writer
+نویسنده پرکار ✓|Prolific writer ✓
+مجموع کلماتت به ۲۰۰۰ کلمه رسید|2000 words written in total
+ماراتن نویسندگی|Writing marathon
+ماراتن نویسندگی ✓|Writing marathon ✓
+مسابقه‌ای با زمان ۱ ساعت یا بیشتر ساختی|A race of an hour or longer
+هدف‌زن|Goal getter
+هدف‌زن ✓|Goal getter ✓
+به ۱۰۰٪ هدف کلمات یک مسابقه رسیدی|You reached a race's word goal
+تاریخچه اتاق‌ها و کتاب‌های من|My rooms and books
+هر اتاقی که بسازی یا وارد شوی اینجا ذخیره می‌شود|Every room you make or join is kept here
+پایان‌یافته|Finished
+در جریان|In progress
+اتاق:|Room:
+کلمات شما:|Your words:
+برگشت به اتاق|Back to the room
+آخرین مسابقه‌ات|Your last race
+مسابقه ناتمام داری!|You have an unfinished race
+ادامه نوشتن|Continue writing
+ترک اتاق|Leave room
+حذف|Delete
+از تاریخچه حذف شد.|Removed from history.
+کد اتاق کپی شد!|Room code copied!
+لینک اتاق کپی شد! هم برای دعوت رقیب و هم برای بازگشت بعدی کاربرد دارد.|Room link copied! Use it to invite others or come back later.
+دور جدید مسابقه شروع شد — آماده باشید!|A new round is starting. Get ready!
+آماده دور جدید مسابقه هستید!|Ready for a new round!
+رأی خلاقیت ثبت شد ⭐|Vote saved ⭐
+اول کمی داستان بنویس تا قابل انتشار باشد!|Write something before publishing.
+PDF کتاب دانلود شد!|PDF downloaded!
+فایل کتاب دانلود شد!|File downloaded!
+ساخت PDF انجام نشد. فایل متنی را دانلود کن.|The PDF could not be made. Download the text file.
+نوشتهٔ تمرین قبلی‌ات برگشت.|Your last practice text is back.
+هر نویسنده در هر مسابقه فقط یک‌بار می‌تواند چالش ناگهانی بزند.|One surprise challenge per writer per race.
+ارتباط برقرار نشد. کمی بعد دوباره امتحان کن.|No connection. Try again shortly.
+نامه‌ای که ۵۰ سال دیر رسید|The letter that arrived 50 years late
+راز یک نامه قدیمی در انباری خانه مادربزرگ|An old letter in grandmother's storeroom
+آخرین کتاب‌فروشی زمین|The last bookshop on Earth
+در سال ۲۱۲۰ فقط یک نفر هنوز کتاب کاغذی می‌فروشد|In 2120 only one person still sells paper books
+کارآگاه در تهران بارانی|A detective in rainy Tehran
+یک پرونده مرموز در شبی که برق کل شهر رفته است|A strange case on the night the city lost power
+مسافر قطار نیمه‌شب|The midnight train
+دو غریبه در کوپه‌ای که مقصدش روی نقشه نیست|Two strangers bound for a place on no map
+کلید برنزی طبقه هفتم|The bronze key to floor seven
+ساختمانی که فقط شش طبقه دارد اما آسانسورش دکمه ۷ دارد|Six floors, but the lift has a button for seven
+شهری که کسی در آن نمی‌خوابد|The city where nobody sleeps
+داستان نویسنده‌ای که برای اولین بار خواب می‌بیند|A writer who dreams for the first time
+ابزارهای مقاله علمی|Paper tools
+درج چکیده|Insert abstract
+درج کلیدواژه‌ها|Insert keywords
+درج ارجاع|Insert citation
+فرمول ریاضی|Formula
+درج جدول|Insert table
+درج پاورقی|Insert footnote
+افزودن منبع|Add reference
+درج قالب کامل مقاله|Insert full paper outline
+`.trim().split("\n").map((line) => line.split("|")));
+
+const faNumber = (s) => String(s).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
+const EN_PATTERNS = [
+  [/^([۰-۹0-9]+) (کلمه)$/, "$1 words"],
+  [/^([۰-۹0-9]+) دقیقه$/, "$1 min"],
+  [/^([۰-۹0-9]+) ساعت$/, "$1 h"],
+  [/^([۰-۹0-9]+) روز$/, "$1 days"],
+  [/^([۰-۹0-9]+) نفره$/, "$1 writers"],
+  [/^فصل ([۰-۹0-9]+)$/, "Chapter $1"],
+  [/^(.*) \((?:شما|تو)\)(.*)$/, "$1 (you)$2"],
+  [/^خوش اومدی (.+)! حسابت (?:با موفقیت )?ساخته شد\.$/, "Welcome $1! Your account is ready."],
+  [/^خوش برگشتی (.+)!$/, "Welcome back, $1!"],
+  [/^اتاق (\S+) آنلاین$/, "Room $1 is open"],
+  [/^متصل به (\S+)$/, "Connected to $1"],
+  [/^(.+) وارد اتاق شد!$/, "$1 joined!"],
+  [/^(.+) از اتاق خارج شد\.$/, "$1 left the room."],
+  [/^به اتاق (\S+) برگشتی!.*$/, "You're back in room $1."],
+  [/^کد اتاق: (\S+)$/, "Room code: $1"],
+  [/^🎉 نشان تازه باز شد: (\S+) (.+)$/, (m, icon, name) => `🎉 New badge: ${icon} ${EN_TEXT[name] || name}`],
+  [/^🎉 آفرین! به هدف (\d+) کلمه رسیدی!$/, "🎉 You reached the $1 word goal!"],
+  [/^⚡ چالش جدید: (.+)$/, "⚡ New challenge: $1"],
+  [/^🎲 موضوع انتخاب‌شده: «(.+)»$/, (m, t) => `🎲 Topic: ${EN_TEXT[t] || t}`],
+  [/^موضوع «(.+)» انتخاب شد\.$/, "Topic chosen: $1"],
+  [/^رتبه (\d+) هستی — فقط (\d+) کلمه تا رسیدن به (.+)!$/, "You're number $1, $2 words behind $3."],
+  [/^🥇 صدر جدول مال توست! (\d+) کلمه جلوتر از (.+)$/, "🥇 You lead by $1 words over $2"],
+  [/^شانه به شانه در صدر جدول هستید!$/, "Neck and neck at the top!"],
+  [/^نویسندگان اتاق \($/, "Writers ("],
+  [/^رقیب: (.+)$/, "With: $1"],
+  [/^Topic: (.+)$/, (m, t) => `Topic: ${EN_TEXT[t] || t}`],
+  [/^(.+) اول به هدف رسید و برنده شد\.$/, "$1 reached the goal first and won."],
+  [/^(.+) بیشتر از همه نوشت و برنده شد\.$/, "$1 wrote the most and won."],
+];
+
+function toEnglish(text) {
+  const key = text.trim();
+  if (!/[\u0600-\u06FF]/.test(key)) return text;
+  let out = EN_TEXT[key];
+  if (out === undefined && key.includes(" — ")) {
+    // "The host ended the race! — You won" is two phrases
+    const parts = key.split(" — ").map(toEnglish);
+    if (parts.join(" — ") !== key && !EN_PATTERNS.some(([re]) => re.test(key))) out = parts.join(" — ");
+  }
+  if (out === undefined) {
+    const hit = EN_PATTERNS.find(([re]) => re.test(key));
+    if (hit) out = faNumber(key.replace(hit[0], hit[1]));
+  }
+  return out === undefined ? text : text.replace(key, () => out);
+}
+
+const EN_SKIP = "textarea, script, .chat-log, #chat-log, .showcase-full, .gallery-story-body";
+const EN_ATTRS = ["title", "placeholder", "aria-label"];
+const faOriginals = new Map(); // node -> what it said before translating
+
+function translateNode(node) {
+  if (node.nodeType === Node.TEXT_NODE) {
+    if (node.parentElement?.closest(EN_SKIP)) return;
+    const next = toEnglish(node.nodeValue);
+    if (next !== node.nodeValue) {
+      faOriginals.set(node, { text: node.nodeValue, en: next });
+      node.nodeValue = next;
+    }
+    return;
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) return;
+  EN_ATTRS.forEach((name) => {
+    const value = node.getAttribute(name);
+    if (!value) return;
+    const next = toEnglish(value);
+    if (next !== value) node.setAttribute(name, next);
+  });
+  if (!node.matches("textarea, script")) node.childNodes.forEach(translateNode);
+}
+
+const enObserver = new MutationObserver((changes) => {
+  changes.forEach((c) => {
+    if (c.type === "childList") c.addedNodes.forEach(translateNode);
+    else translateNode(c.target);
+  });
+});
+
+function syncEnglish() {
+  if (currentLang === "en") {
+    translateNode(document.body);
+    enObserver.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: EN_ATTRS });
+  } else {
+    enObserver.disconnect();
+    faOriginals.forEach(({ text, en }, node) => { if (node.nodeValue === en) node.nodeValue = text; });
+    faOriginals.clear();
+  }
+}
+new MutationObserver(syncEnglish).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+syncEnglish();
