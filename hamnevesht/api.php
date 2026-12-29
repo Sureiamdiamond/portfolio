@@ -1,0 +1,544 @@
+<?php
+declare(strict_types=1);
+
+header('Content-Type: application/json; charset=utf-8');
+
+$isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+  || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+
+session_set_cookie_params([
+  'lifetime' => 60 * 60 * 24 * 30,
+  'path' => '/',
+  'httponly' => true,
+  'secure' => $isHttps,
+  'samesite' => 'Lax',
+]);
+session_start();
+
+function respond(array $data, int $status = 200): void {
+  http_response_code($status);
+  echo json_encode($data, JSON_UNESCAPED_UNICODE);
+  exit;
+}
+
+if (!file_exists(__DIR__ . '/config.php')) {
+  respond(['ok' => false, 'error' => 'فایل config.php روی هاست تنظیم نشده است.'], 500);
+}
+
+require_once __DIR__ . '/config.php';
+
+try {
+  $pdo = new PDO(
+    'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',
+    DB_USER,
+    DB_PASS,
+    [
+      PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+      PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    ]
+  );
+} catch (Throwable $e) {
+  respond(['ok' => false, 'error' => 'خطا در اتصال به دیتابیس. تنظیمات config.php را بررسی کنید.'], 500);
+}
+
+function readJsonBody(): array {
+  $raw = file_get_contents('php://input');
+  if (!$raw) return [];
+  $decoded = json_decode($raw, true);
+  return is_array($decoded) ? $decoded : [];
+}
+
+function formatUserRow(array $row): array {
+  $ach = json_decode($row['unlocked_achievements'] ?? '[]', true);
+  return [
+    'id' => (int)$row['id'],
+    'identifier' => $row['identifier'],
+    'email' => $row['email'] ?? '',
+    'name' => $row['name'],
+    'bio' => $row['bio'],
+    'avatar' => $row['avatar'],
+    'unlockedAchievements' => is_array($ach) ? $ach : [],
+    'createdAt' => (int)$row['created_at'],
+    'updatedAt' => (int)$row['updated_at'],
+  ];
+}
+
+function fetchUserHistory(PDO $pdo, int $userId): array {
+  $stmt = $pdo->prepare('SELECT * FROM hamghalam_rooms WHERE user_id = ? ORDER BY updated_at DESC');
+  $stmt->execute([$userId]);
+  $rows = $stmt->fetchAll();
+  $history = [];
+  foreach ($rows as $r) {
+    $chapters = json_decode($r['chapters_json'] ?? '[]', true);
+    $history[] = [
+      'roomCode' => $r['room_code'],
+      'mode' => $r['mode'],
+      'myName' => $r['my_name'],
+      'oppName' => $r['opp_name'],
+      'selectedTopic' => $r['selected_topic'],
+      'wordGoal' => (int)$r['word_goal'],
+      'durationMin' => (int)$r['duration_min'],
+      'matchStarted' => (bool)$r['match_started'],
+      'endTime' => $r['end_time'] !== null ? (int)$r['end_time'] : null,
+      'bookTitle' => $r['book_title'],
+      'chapters' => is_array($chapters) ? $chapters : [],
+      'activeChapterId' => (int)$r['active_chapter_id'],
+      'myWords' => (int)$r['my_words'],
+      'oppWords' => (int)$r['opp_words'],
+      'status' => $r['status'],
+      'updatedAt' => (int)$r['updated_at'],
+    ];
+  }
+  return $history;
+}
+
+// Changing the password changes this value, which signs out every other session of the account.
+function passwordMark(string $hash): string {
+  return hash('sha256', $hash);
+}
+
+function startUserSession(array $user): void {
+  session_regenerate_id(true);
+  $_SESSION['hamghalam_user_id'] = (int)$user['id'];
+  $_SESSION['hamghalam_pw'] = passwordMark($user['password_hash']);
+}
+
+function currentUserId(): ?int {
+  global $pdo;
+  static $checked = false;
+  if (!isset($_SESSION['hamghalam_user_id'])) return null;
+  $uid = (int)$_SESSION['hamghalam_user_id'];
+  if (!$checked) {
+    $stmt = $pdo->prepare('SELECT password_hash FROM hamghalam_users WHERE id = ?');
+    $stmt->execute([$uid]);
+    $hash = $stmt->fetchColumn();
+    $mark = $hash === false ? '' : passwordMark((string)$hash);
+    // Sessions from before this check existed have no mark yet: adopt them.
+    if ($hash === false || !hash_equals($mark, $_SESSION['hamghalam_pw'] ?? $mark)) {
+      unset($_SESSION['hamghalam_user_id'], $_SESSION['hamghalam_pw']);
+      return null;
+    }
+    $_SESSION['hamghalam_pw'] = $mark;
+    $checked = true;
+  }
+  return $uid;
+}
+
+// ---- Password reset by email ----
+const RESET_TTL = 30 * 60;           // a link works for 30 minutes
+const RESET_MAX_PER_USER = 3;        // links per account per hour
+const RESET_MAX_PER_IP = 10;         // requests per address per hour
+
+function ensureResetSchema(PDO $pdo): void {
+  if (!$pdo->query("SHOW COLUMNS FROM hamghalam_users LIKE 'email'")->fetch()) {
+    $pdo->exec("ALTER TABLE hamghalam_users ADD COLUMN email VARCHAR(190) NOT NULL DEFAULT '', ADD KEY idx_hamghalam_email (email)");
+  }
+  $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_resets (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED DEFAULT NULL,
+    token_hash CHAR(64) DEFAULT NULL UNIQUE,
+    ip_hash CHAR(64) NOT NULL,
+    created_at INT UNSIGNED NOT NULL,
+    KEY idx_user_time (user_id, created_at),
+    KEY idx_ip_time (ip_hash, created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+}
+
+function cleanEmail($value): ?string {
+  $email = mb_strtolower(trim((string)$value));
+  if ($email === '') return '';
+  return mb_strlen($email) <= 190 && filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null;
+}
+
+function resetMailFrom(): string {
+  return defined('MAIL_FROM') ? MAIL_FROM : 'noreply@parsabanitaba.ir';
+}
+
+function sendResetMail(string $to, string $username, string $token): bool {
+  // Fixed address, never the request's Host header. The token sits after # so it stays out of server logs.
+  $base = defined('SITE_URL') ? SITE_URL : 'https://parsabanitaba.ir/hamnevesht/';
+  $link = $base . '#reset=' . $token;
+  // Usernames are free text: only a plain word may appear in a mail we send.
+  $who = preg_match('/^[\p{L}\p{N}_-]{1,40}$/u', $username) ? $username : '';
+  $lines = [
+    'سلام،',
+    'برای حساب هم‌نوشت' . ($who !== '' ? " «{$who}»" : '') . ' رمز تازه خواسته شده است.',
+    'این لینک ۳۰ دقیقه اعتبار دارد و فقط یک بار کار می‌کند:',
+  ];
+  $end = 'اگر این درخواست از تو نبوده، این ایمیل را نادیده بگیر. رمزت عوض نمی‌شود.';
+  $text = implode("\n\n", $lines) . "\n\n" . $link . "\n\n" . $end . "\n";
+  $html = '<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;font-size:16px;line-height:1.9;color:#1b2a4a;max-width:480px">'
+    . implode('', array_map(fn($l) => '<p>' . htmlspecialchars($l) . '</p>', $lines))
+    . '<p><a href="' . $link . '" style="display:inline-block;background:#1f3fae;color:#ffffff;padding:10px 22px;border-radius:10px;text-decoration:none">انتخاب رمز تازه</a></p>'
+    . '<p style="font-size:14px;color:#5b6680">' . $end . '</p></div>';
+  $from = resetMailFrom();
+  $boundary = 'hn' . bin2hex(random_bytes(12));
+  $part = fn(string $type, string $body) => "--{$boundary}\r\nContent-Type: {$type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($body));
+  $headers = [
+    'From' => '=?UTF-8?B?' . base64_encode('هم‌نوشت') . '?= <' . $from . '>',
+    'MIME-Version' => '1.0',
+    'Content-Type' => 'multipart/alternative; boundary="' . $boundary . '"',
+    'Message-ID' => '<' . bin2hex(random_bytes(12)) . '@' . substr(strrchr($from, '@'), 1) . '>',
+    'Auto-Submitted' => 'auto-generated',
+  ];
+  return mail(
+    $to,
+    '=?UTF-8?B?' . base64_encode('رمز تازه برای هم‌نوشت') . '?=',
+    $part('text/plain', $text) . $part('text/html', $html) . "--{$boundary}--\r\n",
+    $headers,
+    '-f' . $from
+  );
+}
+
+// Answers the browser first, so the reply takes the same time whether or not the account exists.
+function respondThenContinue(array $data): void {
+  $out = json_encode($data, JSON_UNESCAPED_UNICODE);
+  ignore_user_abort(true);
+  session_write_close();
+  echo $out;
+  if (function_exists('fastcgi_finish_request')) {
+    fastcgi_finish_request();
+  } elseif (function_exists('litespeed_finish_request')) {
+    litespeed_finish_request();
+  }
+}
+
+$action = $_GET['action'] ?? '';
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+
+if ($action === 'me') {
+  $uid = currentUserId();
+  if (!$uid) {
+    respond(['ok' => true, 'user' => null, 'history' => []]);
+  }
+  $stmt = $pdo->prepare('SELECT * FROM hamghalam_users WHERE id = ?');
+  $stmt->execute([$uid]);
+  $user = $stmt->fetch();
+  if (!$user) {
+    unset($_SESSION['hamghalam_user_id']);
+    respond(['ok' => true, 'user' => null, 'history' => []]);
+  }
+  respond([
+    'ok' => true,
+    'user' => formatUserRow($user),
+    'history' => fetchUserHistory($pdo, $uid),
+  ]);
+}
+
+if ($action === 'signup' && $method === 'POST') {
+  $body = readJsonBody();
+  $name = trim((string)($body['name'] ?? ''));
+  $identifier = mb_strtolower(trim((string)($body['identifier'] ?? '')));
+  $password = (string)($body['password'] ?? '');
+  $avatar = trim((string)($body['avatar'] ?? '✍️')) ?: '✍️';
+
+  if ($name === '' || $identifier === '' || mb_strlen($password) < 6) {
+    respond(['ok' => false, 'error' => 'لطفاً همه فیلدها را کامل کن (رمز عبور حداقل ۶ کاراکتر).'], 400);
+  }
+  // New accounts only: an email address, or a username in English letters. Older names can still log in.
+  $validId = strpos($identifier, '@') !== false ? (bool)cleanEmail($identifier) : (bool)preg_match('/^[a-z0-9._-]{3,30}\z/', $identifier);
+  if (!$validId) {
+    respond(['ok' => false, 'error' => 'نام کاربری فقط با حروف انگلیسی، عدد و . _ - باشد (۳ تا ۳۰ کاراکتر)، یا یک ایمیل درست بنویس.'], 400);
+  }
+  $email = cleanEmail($body['email'] ?? '');
+  if ($email === null) respond(['ok' => false, 'error' => 'این ایمیل درست به نظر نمی‌رسد.'], 400);
+  ensureResetSchema($pdo);
+
+  $check = $pdo->prepare('SELECT id FROM hamghalam_users WHERE identifier = ?');
+  $check->execute([$identifier]);
+  if ($check->fetch()) {
+    respond(['ok' => false, 'error' => 'این نام کاربری یا ایمیل قبلاً ثبت شده است. از تب «ورود» وارد شو.'], 409);
+  }
+
+  $now = (int)(microtime(true) * 1000);
+  $hash = password_hash($password, PASSWORD_DEFAULT);
+  $initialAch = json_encode(['first_profile']);
+
+  $ins = $pdo->prepare(
+    'INSERT INTO hamghalam_users (identifier, email, name, bio, avatar, password_hash, unlocked_achievements, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  );
+  $ins->execute([$identifier, $email, $name, '', $avatar, $hash, $initialAch, $now, $now]);
+
+  $uid = (int)$pdo->lastInsertId();
+
+  $stmt = $pdo->prepare('SELECT * FROM hamghalam_users WHERE id = ?');
+  $stmt->execute([$uid]);
+  $user = $stmt->fetch();
+  startUserSession($user);
+
+  respond(['ok' => true, 'user' => formatUserRow($user), 'history' => []]);
+}
+
+if ($action === 'login' && $method === 'POST') {
+  $body = readJsonBody();
+  $identifier = mb_strtolower(trim((string)($body['identifier'] ?? '')));
+  $password = (string)($body['password'] ?? '');
+
+  if ($identifier === '' || $password === '') {
+    respond(['ok' => false, 'error' => 'نام کاربری و رمز عبور الزامی است.'], 400);
+  }
+
+  $stmt = $pdo->prepare('SELECT * FROM hamghalam_users WHERE identifier = ?');
+  $stmt->execute([$identifier]);
+  $user = $stmt->fetch();
+
+  if (!$user || !password_verify($password, $user['password_hash'])) {
+    respond(['ok' => false, 'error' => 'نام کاربری یا رمز عبور اشتباه است.'], 401);
+  }
+
+  $uid = (int)$user['id'];
+  startUserSession($user);
+
+  respond([
+    'ok' => true,
+    'user' => formatUserRow($user),
+    'history' => fetchUserHistory($pdo, $uid),
+  ]);
+}
+
+if ($action === 'request_reset' && $method === 'POST') {
+  $who = mb_strtolower(trim((string)(readJsonBody()['identifier'] ?? '')));
+  if ($who === '') respond(['ok' => false, 'error' => 'نام کاربری یا ایمیلت را بنویس.'], 400);
+  ensureResetSchema($pdo);
+
+  $now = time();
+  $ip = hash('sha256', 'hamnevesht|' . ($_SERVER['REMOTE_ADDR'] ?? ''));
+  $pdo->prepare('DELETE FROM hamghalam_resets WHERE created_at < ?')->execute([$now - 86400]);
+  $count = $pdo->prepare('SELECT COUNT(*) FROM hamghalam_resets WHERE ip_hash = ? AND created_at > ?');
+  $count->execute([$ip, $now - 3600]);
+  if ((int)$count->fetchColumn() >= RESET_MAX_PER_IP) {
+    respond(['ok' => false, 'error' => 'درخواست‌ها زیاد شد. یک ساعت دیگر دوباره امتحان کن.'], 429);
+  }
+
+  // The answer never says whether the account exists.
+  respondThenContinue(['ok' => true]);
+
+  $find = $pdo->prepare('SELECT * FROM hamghalam_users WHERE identifier = ? OR (email <> "" AND email = ?) ORDER BY id LIMIT 5');
+  $find->execute([$who, $who]);
+  $log = $pdo->prepare('INSERT INTO hamghalam_resets (user_id, token_hash, ip_hash, created_at) VALUES (?, ?, ?, ?)');
+  $perUser = $pdo->prepare('SELECT COUNT(*) FROM hamghalam_resets WHERE user_id = ? AND created_at > ?');
+  $sent = 0;
+  foreach ($find->fetchAll() as $user) {
+    $to = $user['email'] !== '' ? $user['email'] : (cleanEmail($user['identifier']) ?: '');
+    $perUser->execute([$user['id'], $now - 3600]);
+    if ($to === '' || (int)$perUser->fetchColumn() >= RESET_MAX_PER_USER) continue;
+    $token = bin2hex(random_bytes(32));
+    $log->execute([$user['id'], hash('sha256', $token), $ip, $now]);
+    if (!sendResetMail($to, $user['identifier'], $token)) error_log('hamnevesht: reset mail was not accepted for sending');
+    $sent++;
+  }
+  if ($sent === 0) $log->execute([null, null, $ip, $now]);
+  exit;
+}
+
+if ($action === 'reset_password' && $method === 'POST') {
+  $body = readJsonBody();
+  $password = (string)($body['password'] ?? '');
+  if (mb_strlen($password) < 6 || !preg_match('/[A-Z]/', $password) || !preg_match('/[a-z]/', $password)) {
+    respond(['ok' => false, 'error' => 'رمز عبور باید حداقل ۶ کاراکتر و شامل یک حرف بزرگ و یک حرف کوچک انگلیسی باشد.'], 400);
+  }
+  ensureResetSchema($pdo);
+
+  $pdo->beginTransaction();
+  $stmt = $pdo->prepare('SELECT user_id FROM hamghalam_resets WHERE token_hash = ? AND created_at > ? FOR UPDATE');
+  $stmt->execute([hash('sha256', (string)($body['token'] ?? '')), time() - RESET_TTL]);
+  $uid = (int)$stmt->fetchColumn();
+  $get = $pdo->prepare('SELECT * FROM hamghalam_users WHERE id = ?');
+  $get->execute([$uid]);
+  if (!$uid || !$get->fetch()) {
+    $pdo->rollBack();
+    respond(['ok' => false, 'error' => 'این لینک منقضی شده یا قبلاً استفاده شده است. یک لینک تازه بگیر.'], 410);
+  }
+  $pdo->prepare('UPDATE hamghalam_users SET password_hash = ?, updated_at = ? WHERE id = ?')
+    ->execute([password_hash($password, PASSWORD_DEFAULT), (int)(microtime(true) * 1000), $uid]);
+  // Every link of this account dies, not just the one used. The rows stay for the hourly limit.
+  $pdo->prepare('UPDATE hamghalam_resets SET token_hash = NULL WHERE user_id = ?')->execute([$uid]);
+  $pdo->commit();
+
+  $get->execute([$uid]);
+  $user = $get->fetch();
+  startUserSession($user);
+  respond(['ok' => true, 'user' => formatUserRow($user), 'history' => fetchUserHistory($pdo, $uid)]);
+}
+
+if ($action === 'logout' && $method === 'POST') {
+  $_SESSION = [];
+  session_destroy();
+  respond(['ok' => true]);
+}
+
+if ($action === 'update_profile' && $method === 'POST') {
+  $uid = currentUserId();
+  if (!$uid) respond(['ok' => false, 'error' => 'ابتدا وارد حساب کاربری شو.'], 401);
+
+  $body = readJsonBody();
+  $now = (int)(microtime(true) * 1000);
+
+  $stmt = $pdo->prepare('SELECT * FROM hamghalam_users WHERE id = ?');
+  $stmt->execute([$uid]);
+  $current = $stmt->fetch();
+  if (!$current) respond(['ok' => false, 'error' => 'کاربر پیدا نشد.'], 404);
+
+  $name = isset($body['name']) ? trim((string)$body['name']) : $current['name'];
+  $bio = isset($body['bio']) ? trim((string)$body['bio']) : $current['bio'];
+  $avatar = isset($body['avatar']) ? trim((string)$body['avatar']) : $current['avatar'];
+  $achJson = isset($body['unlockedAchievements']) && is_array($body['unlockedAchievements'])
+    ? json_encode(array_values(array_unique($body['unlockedAchievements'])))
+    : $current['unlocked_achievements'];
+
+  if (isset($body['email'])) {
+    $email = cleanEmail($body['email']);
+    if ($email === null) respond(['ok' => false, 'error' => 'این ایمیل درست به نظر نمی‌رسد.'], 400);
+    ensureResetSchema($pdo);
+    $pdo->prepare('UPDATE hamghalam_users SET email = ? WHERE id = ?')->execute([$email, $uid]);
+    if ($email !== ($current['email'] ?? '')) {
+      // Links already sent to the old address stop working.
+      $pdo->prepare('UPDATE hamghalam_resets SET token_hash = NULL WHERE user_id = ?')->execute([$uid]);
+    }
+  }
+
+  $upd = $pdo->prepare(
+    'UPDATE hamghalam_users SET name = ?, bio = ?, avatar = ?, unlocked_achievements = ?, updated_at = ? WHERE id = ?'
+  );
+  $upd->execute([$name ?: $current['name'], $bio, $avatar ?: '✍️', $achJson, $now, $uid]);
+
+  $stmt->execute([$uid]);
+  respond(['ok' => true, 'user' => formatUserRow($stmt->fetch())]);
+}
+
+if ($action === 'save_room' && $method === 'POST') {
+  $uid = currentUserId();
+  if (!$uid) respond(['ok' => false, 'error' => 'برای ذخیره آنلاین ابتدا وارد حساب کاربری شو.'], 401);
+
+  $b = readJsonBody();
+  $roomCode = strtoupper(trim((string)($b['roomCode'] ?? '')));
+  if ($roomCode === '') respond(['ok' => false, 'error' => 'کد اتاق نامعتبر است.'], 400);
+
+  $now = (int)(microtime(true) * 1000);
+  $chaptersJson = json_encode($b['chapters'] ?? [], JSON_UNESCAPED_UNICODE);
+
+  $sql = 'INSERT INTO hamghalam_rooms
+    (user_id, room_code, mode, my_name, opp_name, selected_topic, word_goal, duration_min,
+     match_started, end_time, book_title, chapters_json, active_chapter_id, my_words, opp_words, status, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE
+      mode = VALUES(mode),
+      my_name = VALUES(my_name),
+      opp_name = VALUES(opp_name),
+      selected_topic = VALUES(selected_topic),
+      word_goal = VALUES(word_goal),
+      duration_min = VALUES(duration_min),
+      match_started = VALUES(match_started),
+      end_time = VALUES(end_time),
+      book_title = VALUES(book_title),
+      chapters_json = VALUES(chapters_json),
+      active_chapter_id = VALUES(active_chapter_id),
+      my_words = VALUES(my_words),
+      opp_words = VALUES(opp_words),
+      status = VALUES(status),
+      updated_at = VALUES(updated_at)';
+
+  $stmt = $pdo->prepare($sql);
+  $stmt->execute([
+    $uid,
+    $roomCode,
+    (string)($b['mode'] ?? 'host'),
+    (string)($b['myName'] ?? ''),
+    (string)($b['oppName'] ?? ''),
+    (string)($b['selectedTopic'] ?? ''),
+    (int)($b['wordGoal'] ?? 500),
+    (int)($b['durationMin'] ?? 15),
+    !empty($b['matchStarted']) ? 1 : 0,
+    isset($b['endTime']) && $b['endTime'] !== null ? (int)$b['endTime'] : null,
+    (string)($b['bookTitle'] ?? ''),
+    $chaptersJson,
+    (int)($b['activeChapterId'] ?? 1),
+    (int)($b['myWords'] ?? 0),
+    (int)($b['oppWords'] ?? 0),
+    (string)($b['status'] ?? 'active'),
+    $now,
+  ]);
+
+  respond(['ok' => true]);
+}
+
+if ($action === 'delete_room' && $method === 'POST') {
+  $uid = currentUserId();
+  if (!$uid) respond(['ok' => false, 'error' => 'ابتدا وارد حساب کاربری شو.'], 401);
+
+  $b = readJsonBody();
+  $roomCode = strtoupper(trim((string)($b['roomCode'] ?? '')));
+  $stmt = $pdo->prepare('DELETE FROM hamghalam_rooms WHERE user_id = ? AND room_code = ?');
+  $stmt->execute([$uid, $roomCode]);
+
+  respond(['ok' => true]);
+}
+
+function ensureGalleryTable(PDO $pdo): void {
+  $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_gallery (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED DEFAULT NULL,
+    author_name VARCHAR(80) NOT NULL,
+    author_avatar VARCHAR(16) NOT NULL DEFAULT "✍️",
+    title VARCHAR(160) NOT NULL,
+    topic VARCHAR(160) NOT NULL DEFAULT "",
+    content LONGTEXT NOT NULL,
+    word_count INT UNSIGNED NOT NULL DEFAULT 0,
+    likes INT UNSIGNED NOT NULL DEFAULT 0,
+    created_at BIGINT UNSIGNED NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+}
+
+if ($action === 'leaderboard') {
+  $sql = 'SELECT u.id, u.name, u.avatar,
+      COALESCE(SUM(r.my_words), 0) AS total_words,
+      COUNT(r.id) AS matches,
+      COALESCE(SUM(CASE WHEN r.status IN ("won", "left_won") THEN 1 ELSE 0 END), 0) AS wins
+    FROM hamghalam_users u
+    LEFT JOIN hamghalam_rooms r ON r.user_id = u.id
+    GROUP BY u.id, u.name, u.avatar
+    ORDER BY total_words DESC, wins DESC
+    LIMIT 20';
+  $rows = $pdo->query($sql)->fetchAll();
+  respond(['ok' => true, 'leaderboard' => $rows]);
+}
+
+if ($action === 'gallery') {
+  ensureGalleryTable($pdo);
+  $stmt = $pdo->query('SELECT * FROM hamghalam_gallery ORDER BY likes DESC, created_at DESC LIMIT 30');
+  respond(['ok' => true, 'stories' => $stmt->fetchAll()]);
+}
+
+if ($action === 'publish_story' && $method === 'POST') {
+  ensureGalleryTable($pdo);
+  $b = readJsonBody();
+  $title = trim((string)($b['title'] ?? ''));
+  $topic = trim((string)($b['topic'] ?? ''));
+  $content = trim((string)($b['content'] ?? ''));
+  $authorName = trim((string)($b['authorName'] ?? 'نویسنده')) ?: 'نویسنده';
+  $authorAvatar = trim((string)($b['authorAvatar'] ?? '✍️')) ?: '✍️';
+  $wordCount = (int)($b['wordCount'] ?? 0);
+  if ($title === '' || $content === '') {
+    respond(['ok' => false, 'error' => 'عنوان و متن داستان برای انتشار الزامی است.'], 400);
+  }
+  $now = (int)(microtime(true) * 1000);
+  $stmt = $pdo->prepare('INSERT INTO hamghalam_gallery (user_id, author_name, author_avatar, title, topic, content, word_count, likes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)');
+  $stmt->execute([currentUserId(), $authorName, $authorAvatar, $title, $topic, $content, $wordCount, $now]);
+  respond(['ok' => true, 'id' => (int)$pdo->lastInsertId()]);
+}
+
+if ($action === 'like_story' && $method === 'POST') {
+  ensureGalleryTable($pdo);
+  $b = readJsonBody();
+  $id = (int)($b['id'] ?? 0);
+  if ($id <= 0) respond(['ok' => false, 'error' => 'شناسه نامعتبر است.'], 400);
+  $stmt = $pdo->prepare('UPDATE hamghalam_gallery SET likes = likes + 1 WHERE id = ?');
+  $stmt->execute([$id]);
+  $get = $pdo->prepare('SELECT likes FROM hamghalam_gallery WHERE id = ?');
+  $get->execute([$id]);
+  $row = $get->fetch();
+  respond(['ok' => true, 'likes' => (int)($row['likes'] ?? 0)]);
+}
+
+respond(['ok' => false, 'error' => 'درخواست نامعتبر است.'], 404);

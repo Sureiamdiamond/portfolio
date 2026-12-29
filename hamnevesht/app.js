@@ -13,7 +13,7 @@ const ACHIEVEMENTS = [
   { id: "first_profile", icon: "🪶", title: "اولین گام", desc: "پروفایل نویسندگی خودت را ساختی", check: (p, h) => Boolean(p && p.name) },
   { id: "words_100", icon: "✍️", title: "شروع داستان", desc: "حداقل ۱۰۰ کلمه در مجموع نوشتی", check: (_, h) => sumHistoryWords(h) >= 100 },
   { id: "words_500_single", icon: "📖", title: "قلم روان", desc: "۵۰۰ کلمه یا بیشتر در یک کتاب نوشتی", check: (_, h) => h.some((r) => (r.myWords || 0) >= 500) },
-  { id: "first_win", icon: "🏆", title: "اولین پیروزی", desc: "برنده یک مسابقه دو نفره شدی", check: (_, h) => h.some((r) => r.status === "won") },
+  { id: "first_win", icon: "🏆", title: "اولین پیروزی", desc: "برنده یک مسابقه دو نفره شدی", check: (_, h) => h.some((r) => r.status === "won" || r.status === "left_won") },
   { id: "chapters_3", icon: "📑", title: "فصل‌ساز", desc: "کتابی با حداقل ۳ فصل نوشتی", check: (_, h) => h.some((r) => (r.chapters?.length || 0) >= 3) },
   { id: "words_2000", icon: "🔥", title: "نویسنده پرکار", desc: "مجموع کلماتت به ۲۰۰۰ کلمه رسید", check: (_, h) => sumHistoryWords(h) >= 2000 },
   { id: "marathon", icon: "🌙", title: "ماراتن نویسندگی", desc: "مسابقه‌ای با زمان ۱ ساعت یا بیشتر ساختی", check: (_, h) => h.some((r) => (r.durationMin || 0) >= 60) },
@@ -65,6 +65,11 @@ async function apiRequest(action, body = null) {
   return data;
 }
 
+// Names, titles and topics typed by other people must stay text when put into HTML.
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+}
+
 const state = {
   mode: null, // "host" | "guest" | "demo"
   roomCode: "",
@@ -98,6 +103,8 @@ const state = {
   notified100Pct: false,
   usedTwist: false,
   twistCooldownUntil: 0,
+  doneSeen: new Set(),
+  joining: false,
   twistCooldownTimer: null
 };
 
@@ -156,7 +163,35 @@ const TWISTS_FA = [
   "برق قطع می‌شود و همه چیز در تاریکی ادامه پیدا می‌کند!",
   "یکی از شخصیت‌ها یک راز قدیمی را فاش می‌کند!",
   "صحنه بعدی را دقیقاً ۵ سال جلوتر ببر!",
-  "یک شیء مرموز روی میز پیدا می‌شود!"
+  "یک شیء مرموز روی میز پیدا می‌شود!",
+  "گوشی زنگ می‌خورد و شماره‌ی خود قهرمان روی صفحه است!",
+  "یک نامه می‌رسد که تاریخش مال ده سال بعد است!",
+  "از همین‌جا حیوانی وارد داستان شود که حرف می‌زند!",
+  "قهرمان می‌فهمد همه‌ی این مدت اشتباه می‌کرده!",
+  "باران بند نمی‌آید و خیابان‌ها رودخانه می‌شوند!",
+  "سه جمله‌ی بعدی را فقط با سؤال بنویس!",
+  "یک بو، خاطره‌ای فراموش‌شده را زنده می‌کند!",
+  "کسی که فکر می‌کردیم رفته، برمی‌گردد!",
+  "یک کلید پیدا می‌شود که به هیچ قفلی نمی‌خورد!",
+  "زمان برای یک دقیقه متوقف می‌شود!",
+  "صحنه را از چشم شخصیت فرعی ادامه بده!",
+  "یک رنگ از دنیا ناپدید می‌شود!",
+  "قهرمان مجبور است دروغ بزرگی بگوید!",
+  "صدایی از پشت دیوار اسم کسی را صدا می‌زند!",
+  "در پاراگراف بعدی هیچ‌کس حق حرف زدن ندارد!",
+  "یک چمدان اشتباهی به دست شخصیت می‌رسد!",
+  "خبری از رادیو پخش می‌شود که همه چیز را عوض می‌کند!",
+  "آینه چیزی را نشان می‌دهد که در اتاق نیست!",
+  "قطار آخر می‌رود و قهرمان جا می‌ماند!",
+  "دو دشمن مجبور می‌شوند با هم کار کنند!",
+  "یک غذا یا نوشیدنی ماجرا را لو می‌دهد!",
+  "از اینجا داستان را در زمان حال بنویس!",
+  "نقشه‌ای قدیمی از جیب یک کت بیرون می‌افتد!",
+  "همه‌ی ساعت‌های شهر یک عدد را نشان می‌دهند!",
+  "یک جمله‌ی خنده‌دار وسط جدی‌ترین لحظه بیاور!",
+  "قهرمان باید بین دو نفر یکی را انتخاب کند!",
+  "غریبه‌ای همه‌ی رازهای قهرمان را می‌داند!",
+  "داستان را ناگهان به دوران کودکی ببر!"
 ];
 
 const TWISTS_EN = [
@@ -165,7 +200,35 @@ const TWISTS_EN = [
   "The power cuts out — continue the scene in the dark!",
   "One character reveals a secret they kept for years!",
   "Jump the next scene five years into the future!",
-  "Someone notices a mysterious object on the table!"
+  "Someone notices a mysterious object on the table!",
+  "The phone rings and it shows the hero's own number!",
+  "A letter arrives, dated ten years from now!",
+  "An animal that can talk enters the story!",
+  "The hero realises they were wrong all along!",
+  "The rain won't stop and the streets become rivers!",
+  "Write your next three sentences only as questions!",
+  "A smell brings back a forgotten memory!",
+  "Someone we thought was gone comes back!",
+  "A key turns up that fits no lock!",
+  "Time stops for one minute!",
+  "Continue the scene through a side character's eyes!",
+  "One colour vanishes from the world!",
+  "The hero has to tell a huge lie!",
+  "A voice behind the wall calls someone's name!",
+  "Nobody may speak in the next paragraph!",
+  "The wrong suitcase reaches your character!",
+  "A radio bulletin changes everything!",
+  "The mirror shows something that isn't in the room!",
+  "The last train leaves without the hero!",
+  "Two enemies are forced to work together!",
+  "A meal or a drink gives the secret away!",
+  "Switch to the present tense from here!",
+  "An old map falls out of a coat pocket!",
+  "Every clock in town shows the same number!",
+  "Slip a joke into the most serious moment!",
+  "The hero must choose between two people!",
+  "A stranger knows all the hero's secrets!",
+  "Jump back into someone's childhood!"
 ];
 
 // Optional Soft Sound Effects (Web Audio API — zero external assets)
@@ -299,7 +362,8 @@ function getCurrentUserId() {
 }
 
 function userKey(suffix) {
-  const uid = getCurrentUserId();
+  // Server accounts get their own keys too, so two writers on one browser never see each other's text.
+  const uid = remoteAuth.enabled && remoteAuth.user ? `id${remoteAuth.user.id}` : getCurrentUserId();
   return uid ? `hamketab_u_${uid}_${suffix}` : `hamketab_guest_${suffix}`;
 }
 
@@ -462,7 +526,7 @@ function renderProfileView() {
   const profile = loadProfile();
   const history = loadHistory();
   const totalWords = sumHistoryWords(history);
-  const wins = history.filter((h) => h.status === "won").length;
+  const wins = history.filter((h) => h.status === "won" || h.status === "left_won").length;
   const unlockedIds = ACHIEVEMENTS.filter((a) => a.check(profile, history)).map((a) => a.id);
 
   selectedAvatar = profile?.avatar || AVATARS[0];
@@ -471,6 +535,9 @@ function renderProfileView() {
   document.getElementById("profile-rank").textContent = getRankForWords(totalWords);
   document.getElementById("profile-name-input").value = profile?.name || "";
   document.getElementById("profile-bio-input").value = profile?.bio || "";
+  const loginEmail = (profile?.identifier || "").includes("@") ? profile.identifier : "";
+  document.getElementById("profile-email-input").value = profile?.email || loginEmail;
+  document.getElementById("profile-email-field").hidden = !remoteAuth.enabled;
 
   // Avatar picker
   const picker = document.getElementById("avatar-picker");
@@ -524,7 +591,9 @@ function renderProfileView() {
       active: { text: "در حال نوشتن", cls: "active" },
       won: { text: "برنده 🏆", cls: "won" },
       lost: { text: "پایان‌یافته", cls: "" },
-      tie: { text: "مساوی 🤝", cls: "" }
+      tie: { text: "مساوی 🤝", cls: "" },
+      left: { text: "از اتاق خارج شدی", cls: "" },
+      left_won: { text: "برنده 🏆 · خارج شدی", cls: "won" }
     };
     const st = statusMap[item.status] || statusMap.active;
     const dateStr = item.updatedAt ? new Date(item.updatedAt).toLocaleDateString("fa-IR") : "";
@@ -533,27 +602,40 @@ function renderProfileView() {
     row.className = "history-item";
     row.innerHTML = `
       <div class="history-main">
-        <h4>${item.bookTitle || item.selectedTopic || "کتاب بدون عنوان"}</h4>
+        <h4>${escapeHtml(item.bookTitle || item.selectedTopic || "کتاب بدون عنوان")}</h4>
         <div class="history-meta">
           <span class="history-status ${st.cls}">${st.text}</span>
-          <span>اتاق: <strong dir="ltr">${item.roomCode}</strong></span>
-          <span>رقیب: ${item.oppName || "تعیین نشده"}</span>
+          <span>اتاق: <strong dir="ltr">${escapeHtml(item.roomCode)}</strong></span>
+          <span>رقیب: ${escapeHtml(item.oppName || "تعیین نشده")}</span>
           <span>کلمات شما: <strong>${item.myWords || 0}</strong></span>
           ${dateStr ? `<span>${dateStr}</span>` : ""}
         </div>
       </div>
       <div class="history-actions">
-        <button type="button" class="btn btn-primary btn-sm" data-resume-code="${item.roomCode}">ادامه نوشتن</button>
-        <button type="button" class="btn btn-outline btn-sm" data-download-code="${item.roomCode}">دانلود</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-delete-code="${item.roomCode}">حذف</button>
+        ${hasLeft(item) ? "" : `<button type="button" class="btn btn-primary btn-sm" data-resume-code="${escapeHtml(item.roomCode)}">ادامه نوشتن</button>
+        <button type="button" class="btn btn-outline btn-sm" data-leave-code="${escapeHtml(item.roomCode)}">ترک اتاق</button>`}
+        <button type="button" class="btn btn-outline btn-sm" data-download-code="${escapeHtml(item.roomCode)}">دانلود</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-delete-code="${escapeHtml(item.roomCode)}">حذف</button>
       </div>
     `;
     histList.appendChild(row);
   }
 }
 
+// Typing keeps postponing the server save: send what's pending before the page goes away.
+let pendingRoomSave = null;
+function flushRoomSave() {
+  if (!pendingRoomSave) return;
+  clearTimeout(remoteSaveTimer);
+  const body = JSON.stringify(pendingRoomSave);
+  pendingRoomSave = null;
+  // keepalive requests are limited to 64 KB; a longer book is still safe in this browser
+  fetch("api.php?action=save_room", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body, keepalive: body.length < 30000 }).catch(() => {});
+}
+window.addEventListener("pagehide", flushRoomSave);
+
 function saveRoomSession(statusOverride) {
-  if (!state.roomCode || state.mode === "demo") return;
+  if (!state.roomCode || state.mode === "demo" || state.joining) return;
   try {
     const prev = loadRoomSession(state.roomCode);
     const snapshot = {
@@ -579,7 +661,9 @@ function saveRoomSession(statusOverride) {
     upsertHistoryRecord(snapshot);
     if (remoteAuth.enabled && remoteAuth.user) {
       clearTimeout(remoteSaveTimer);
+      pendingRoomSave = snapshot;
       remoteSaveTimer = setTimeout(() => {
+        pendingRoomSave = null;
         apiRequest("save_room", snapshot).catch(() => {});
       }, statusOverride ? 0 : 900);
     }
@@ -589,7 +673,14 @@ function saveRoomSession(statusOverride) {
 function loadRoomSession(code) {
   if (remoteAuth.enabled && remoteAuth.user) {
     const found = remoteAuth.history.find((h) => h.roomCode === code.toUpperCase());
-    if (found) return found;
+    if (found) {
+      // The copy in this browser wins when it is newer: the last words may not have reached the server.
+      try {
+        const local = JSON.parse(localStorage.getItem(roomStorageKey(code)));
+        if (local && local.updatedAt > found.updatedAt) return local;
+      } catch {}
+      return found;
+    }
   }
   try {
     const raw = localStorage.getItem(roomStorageKey(code));
@@ -599,15 +690,40 @@ function loadRoomSession(code) {
   }
 }
 
+const hasLeft = (item) => item?.status === "left" || item?.status === "left_won";
+
+// The newest room you haven't left
+function latestRoom() {
+  return loadHistory().filter((h) => !hasLeft(h)).sort((x, y) => (y.updatedAt || 0) - (x.updatedAt || 0))[0] || null;
+}
+
+function leaveRoomForGood(code, after) {
+  openConfirmModal({
+    title: I18N[currentLang].leave_title,
+    message: I18N[currentLang].leave_msg,
+    okLabel: I18N[currentLang].leave_room,
+    showRoomLink: false,
+    onConfirm: () => {
+      const item = loadRoomSession(code);
+      if (!item) return;
+      const snapshot = { ...item, status: item.status === "won" ? "left_won" : "left", updatedAt: Date.now() };
+      try { localStorage.setItem(roomStorageKey(code), JSON.stringify(snapshot)); } catch {}
+      upsertHistoryRecord(snapshot);
+      if (remoteAuth.enabled && remoteAuth.user) apiRequest("save_room", snapshot).catch(() => {});
+      if (localStorage.getItem(userKey("last_room")) === code) localStorage.removeItem(userKey("last_room"));
+      after();
+      showToast(I18N[currentLang].left_toast);
+    }
+  });
+}
+
 function renderResumeBanner() {
   const banner = document.getElementById("resume-banner");
   const info = document.getElementById("resume-banner-info");
   let saved = null;
-  if (remoteAuth.enabled && remoteAuth.user) {
-    saved = remoteAuth.history[0] || null;
-  } else {
-    const lastCode = localStorage.getItem(userKey("last_room"));
-    saved = lastCode ? loadRoomSession(lastCode) : null;
+  if (loadProfile()) {
+    const latest = latestRoom();
+    saved = latest ? loadRoomSession(latest.roomCode) || latest : null;
   }
   if (!saved) {
     banner.hidden = true;
@@ -616,6 +732,7 @@ function renderResumeBanner() {
   }
   const words = (saved.chapters || []).reduce((s, c) => s + countWords(c.content || ""), 0);
   info.textContent = `اتاق ${saved.roomCode} • موضوع: «${saved.selectedTopic}» • ${words} کلمه نوشته‌شده`;
+  banner.dataset.code = saved.roomCode;
   banner.hidden = false;
   banner.style.display = "flex";
 }
@@ -647,6 +764,13 @@ function connectAsHost() {
         incomingConn._playerId = data.playerId;
       }
       handleIncomingMessage(data);
+      if (data?.type === "story_share" || data?.type === "story_vote") {
+        for (const other of hostConnections.values()) {
+          if (other !== incomingConn && other.open) {
+            try { other.send(data); } catch {}
+          }
+        }
+      }
     });
     incomingConn.on("open", () => {
       broadcastRoomSync();
@@ -667,8 +791,16 @@ function connectAsHost() {
     });
   });
 
-  peer.on("error", () => {
+  const current = peer;
+  peer.on("error", (err) => {
     setConnectionPill(`اتاق ${state.roomCode} (حالت محلی)`);
+    if (err?.type === "unavailable-id") {
+      setTimeout(() => {
+        if (peer !== current || state.mode !== "host") return;
+        current.destroy();
+        connectAsHost();
+      }, 3000);
+    }
   });
 }
 
@@ -706,8 +838,13 @@ function connectAsGuest() {
     });
   });
 
-  peer.on("error", () => {
+  peer.on("error", (err) => {
+    if (state.joining) {
+      if (err?.type === "peer-unavailable") joinFailed("join_missing");
+      return;
+    }
     setConnectionPill(`اتاق ${state.roomCode} (در انتظار میزبان)`);
+    if (err?.type === "peer-unavailable") showToast(I18N[currentLang].host_offline);
   });
 }
 
@@ -728,15 +865,23 @@ function broadcastRoomSync() {
   });
 }
 
-function resumeSavedRoom(code) {
+// The same tab keeps the same player id, so a refresh doesn't add a second copy of you.
+function guestPlayerId(code) {
+  const key = `hamnevesht_pid_${code}`;
+  const id = sessionStorage.getItem(key) || makePlayerId();
+  sessionStorage.setItem(key, id);
+  return id;
+}
+
+function resumeSavedRoom(code, newName) {
   const saved = loadRoomSession(code);
   if (!saved) return false;
 
   cleanupNetwork();
   state.mode = saved.mode;
   state.roomCode = saved.roomCode;
-  state.myPlayerId = state.mode === "host" ? "host" : makePlayerId();
-  state.myName = saved.myName;
+  state.myPlayerId = state.mode === "host" ? "host" : guestPlayerId(saved.roomCode);
+  state.myName = newName || saved.myName;
   state.oppName = saved.oppName || "";
   state.oppConnected = false;
   state.maxPlayers = saved.maxPlayers || 4;
@@ -763,6 +908,7 @@ function resumeSavedRoom(code) {
   }];
 
   setUrlRoomParam(state.roomCode);
+  if (hasLeft(saved)) saveRoomSession(saved.status === "left_won" ? "won" : "active");
   if (state.mode === "host") connectAsHost();
   else connectAsGuest();
 
@@ -808,6 +954,7 @@ function setupBroadcastChannel(code) {
 }
 
 function cleanupNetwork() {
+  stopJoining();
   for (const c of hostConnections.values()) {
     try { c.close(); } catch {}
   }
@@ -873,15 +1020,15 @@ document.getElementById("join-room-form").addEventListener("submit", (e) => {
   const code = normalizeCode(document.getElementById("join-code").value);
   if (!name || !code) return;
 
-  const existing = loadRoomSession(code);
-  if (existing && existing.myName === name) {
-    resumeSavedRoom(code);
+  // A room you were in before keeps your text: never start it over.
+  if (loadRoomSession(code)) {
+    resumeSavedRoom(code, name);
     return;
   }
 
   cleanupNetwork();
   state.mode = "guest";
-  state.myPlayerId = makePlayerId();
+  state.myPlayerId = guestPlayerId(code);
   state.myName = name;
   state.roomCode = code;
   state.oppName = "";
@@ -903,11 +1050,50 @@ document.getElementById("join-room-form").addEventListener("submit", (e) => {
     connected: true
   }];
 
-  setUrlRoomParam(state.roomCode);
-  saveRoomSession();
-  enterRoomUI();
+  startJoining();
   connectAsGuest();
 });
+
+const JOIN_TIMEOUT_MS = 12000;
+let joinTimer = null;
+
+function setJoinBusy(busy) {
+  const btn = document.querySelector("#join-room-form [type=submit]");
+  btn.disabled = busy;
+  btn.textContent = busy ? I18N[currentLang].join_searching : I18N[currentLang].join_btn;
+}
+
+function startJoining() {
+  state.joining = true;
+  document.getElementById("join-error").hidden = true;
+  setJoinBusy(true);
+  joinTimer = setTimeout(() => joinFailed("join_timeout"), JOIN_TIMEOUT_MS);
+}
+
+function stopJoining() {
+  clearTimeout(joinTimer);
+  if (!state.joining) return;
+  state.joining = false;
+  setJoinBusy(false);
+}
+
+function joinFailed(reason) {
+  const code = state.roomCode;
+  cleanupNetwork();
+  state.mode = null;
+  state.roomCode = "";
+  setConnectionPill("", false);
+  const box = document.getElementById("join-error");
+  box.textContent = I18N[currentLang][reason].replace("{code}", code);
+  box.hidden = false;
+}
+
+function finishJoin() {
+  stopJoining();
+  setUrlRoomParam(state.roomCode);
+  enterRoomUI();
+  saveRoomSession();
+}
 
 // Demo Mode (3-Player Race: You + 2 Simulated Writers)
 document.getElementById("start-demo-btn").addEventListener("click", () => {
@@ -934,8 +1120,19 @@ document.getElementById("start-demo-btn").addEventListener("click", () => {
 
 // Incoming P2P / Broadcast Messages
 function handleIncomingMessage(msg) {
+  if (state.joining) {
+    if (msg.type === "room_full" && (!msg.target || msg.target === state.myPlayerId)) {
+      joinFailed("join_full");
+      return;
+    }
+    if (msg.type !== "room_sync" || msg.sender !== "host") return;
+    finishJoin();
+  }
+  // Only the host may start, restart or close a race
+  if (["start_match", "rematch", "room_closed"].includes(msg.type) && msg.sender !== "host") return;
   switch (msg.type) {
     case "room_full":
+      if (msg.target && msg.target !== state.myPlayerId) break;
       showToast(`ظرفیت اتاق (${msg.maxPlayers || 4} نفر) تکمیل است.`);
       leaveToLobby();
       break;
@@ -955,6 +1152,7 @@ function handleIncomingMessage(msg) {
 
     case "rematch":
       if (resultModal.open) resultModal.close();
+      clearStories();
       state.matchStarted = false;
       enterRoomUI();
       showToast("دور جدید مسابقه شروع شد — آماده باشید!");
@@ -968,7 +1166,7 @@ function handleIncomingMessage(msg) {
           name: msg.name || "نویسنده",
           avatar: msg.avatar || "✍️",
           title: msg.title || state.selectedTopic,
-          excerpt: msg.excerpt || "",
+          chapters: Array.isArray(msg.chapters) ? msg.chapters : [],
           votes: sharedStories[pid]?.votes || 0
         };
         if (resultModal.open) renderStoryShowcase();
@@ -990,7 +1188,7 @@ function handleIncomingMessage(msg) {
         const pid = msg.playerId || makePlayerId();
         const activeCount = state.players.filter((p) => p.connected && p.id !== pid).length;
         if (activeCount >= state.maxPlayers) {
-          sendPeerMessage({ type: "room_full", maxPlayers: state.maxPlayers });
+          sendPeerMessage({ type: "room_full", target: pid, maxPlayers: state.maxPlayers });
           return;
         }
         upsertPlayer({
@@ -1066,14 +1264,6 @@ function handleIncomingMessage(msg) {
           isDone: Boolean(msg.isDone),
           connected: true
         });
-        if (msg.isDone && !wasDone && state.mode === "host" && state.matchStarted) {
-          const waiting = getOpponents().filter((p) => p.connected && !p.isDone).length;
-          const name = state.players.find((p) => p.id === pid)?.name || "یک نویسنده";
-          showToast(waiting === 0
-            ? "نوشتن بقیه تمام شد. هر وقت خواستی مسابقه را پایان بده."
-            : `${name} نوشتنش را تمام کرد.`);
-          playSound("alert");
-        }
         updateOpponentUI();
         if (state.mode === "host") {
           broadcastRoomSync();
@@ -1134,9 +1324,9 @@ function updatePlayersUI() {
       const isMe = p.id === state.myPlayerId;
       card.className = "player-card connected";
       card.innerHTML = `
-        <div class="player-avatar-sm">${p.avatar || "✍️"}</div>
+        <div class="player-avatar-sm">${escapeHtml(p.avatar || "✍️")}</div>
         <div>
-          <strong>${p.name}${isMe && p.name !== "شما" ? " (شما)" : ""}</strong>
+          <strong>${escapeHtml(p.name)}${isMe && p.name !== "شما" ? " (شما)" : ""}</strong>
           ${p.isHost ? "<small>میزبان</small>" : ""}
         </div>
       `;
@@ -1370,12 +1560,11 @@ document.getElementById("copy-link-btn").addEventListener("click", () => copyRoo
 document.getElementById("arena-copy-link-btn").addEventListener("click", () => copyRoomLink());
 
 document.getElementById("resume-last-btn").addEventListener("click", () => {
-  if (remoteAuth.enabled && remoteAuth.user && remoteAuth.history[0]) {
-    resumeSavedRoom(remoteAuth.history[0].roomCode);
-    return;
-  }
-  const lastCode = localStorage.getItem(userKey("last_room"));
-  if (lastCode) resumeSavedRoom(lastCode);
+  const code = document.getElementById("resume-banner").dataset.code;
+  if (code) resumeSavedRoom(code);
+});
+document.getElementById("leave-last-btn").addEventListener("click", () => {
+  leaveRoomForGood(document.getElementById("resume-banner").dataset.code, renderResumeBanner);
 });
 
 document.getElementById("open-history-btn").addEventListener("click", () => {
@@ -1409,21 +1598,39 @@ function renderSignupAvatarPicker() {
   }
 }
 
+const AUTH_PANES = { login: "login-form", signup: "signup-form", forgot: "forgot-form", sent: "forgot-sent", reset: "reset-form" };
+let resetToken = "";
+
 function switchAuthTab(tab) {
   const isLogin = tab === "login";
+  const t = I18N[currentLang];
   document.getElementById("tab-login").classList.toggle("active", isLogin);
-  document.getElementById("tab-signup").classList.toggle("active", !isLogin);
+  document.getElementById("tab-signup").classList.toggle("active", tab === "signup");
   document.getElementById("tab-login").setAttribute("aria-selected", String(isLogin));
-  document.getElementById("tab-signup").setAttribute("aria-selected", String(!isLogin));
-  loginForm.hidden = !isLogin;
-  signupForm.hidden = isLogin;
+  document.getElementById("tab-signup").setAttribute("aria-selected", String(tab === "signup"));
+  for (const [name, id] of Object.entries(AUTH_PANES)) document.getElementById(id).hidden = name !== tab;
   authErrorEl.hidden = true;
-  document.getElementById("auth-modal-title").textContent = isLogin ? "ورود به حساب هم‌نوشت" : "ثبت‌نام نویسنده جدید";
-  document.getElementById("auth-modal-sub").textContent = isLogin
-    ? "برای دسترسی به پروفایل، تاریخچه کتاب‌ها و اچیومنت‌ها وارد شو."
-    : "حساب خودت را بساز تا همه کتاب‌ها، مسابقات و اچیومنت‌هایت ذخیره شوند.";
-  if (!isLogin) renderSignupAvatarPicker();
+  const [title, sub] = {
+    login: ["ورود به حساب هم‌نوشت", "برای دسترسی به پروفایل، تاریخچه کتاب‌ها و اچیومنت‌ها وارد شو."],
+    signup: ["ثبت‌نام نویسنده جدید", "حساب خودت را بساز تا همه کتاب‌ها، مسابقات و اچیومنت‌هایت ذخیره شوند."],
+    forgot: [t.forgot_title, t.forgot_sub],
+    sent: [t.sent_title, t.sent_sub],
+    reset: [t.reset_title, t.reset_sub]
+  }[tab];
+  document.getElementById("auth-modal-title").textContent = title;
+  document.getElementById("auth-modal-sub").textContent = sub;
+  if (tab === "signup") {
+    renderSignupAvatarPicker();
+    syncSignupEmailField();
+  }
 }
+
+// Someone who signs up with an email address has already given us one.
+function syncSignupEmailField() {
+  document.getElementById("signup-email-field").hidden =
+    !remoteAuth.enabled || document.getElementById("signup-identifier").value.includes("@");
+}
+document.getElementById("signup-identifier").addEventListener("input", syncSignupEmailField);
 
 function openAuthModal(tab = "login") {
   switchAuthTab(tab);
@@ -1462,6 +1669,64 @@ authModal.addEventListener("click", (e) => {
   authModalPointerDownOnBackdrop = false;
 });
 
+document.getElementById("forgot-btn").addEventListener("click", () => {
+  document.getElementById("forgot-identifier").value = document.getElementById("login-identifier").value;
+  switchAuthTab("forgot");
+  document.getElementById("forgot-identifier").focus();
+});
+document.querySelectorAll("[data-auth-back]").forEach((btn) => btn.addEventListener("click", () => switchAuthTab("login")));
+document.getElementById("reset-again-btn").addEventListener("click", () => switchAuthTab("forgot"));
+
+document.getElementById("forgot-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!remoteAuth.enabled) {
+    showAuthError(I18N[currentLang].reset_offline);
+    return;
+  }
+  const btn = e.target.querySelector("[type=submit]");
+  btn.disabled = true;
+  try {
+    await apiRequest("request_reset", { identifier: document.getElementById("forgot-identifier").value.trim() });
+    switchAuthTab("sent");
+  } catch (err) {
+    showAuthError(err.message);
+  }
+  btn.disabled = false;
+});
+
+document.getElementById("reset-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const password = document.getElementById("reset-password").value;
+  const btn = e.target.querySelector("[type=submit]");
+  btn.disabled = true;
+  try {
+    const res = await apiRequest("reset_password", { token: resetToken, password });
+    resetToken = "";
+    remoteAuth.user = res.user;
+    remoteAuth.history = res.history || [];
+    e.target.reset();
+    authModal.close();
+    syncProfileHeaderAndInputs();
+    renderResumeBanner();
+    showToast(I18N[currentLang].reset_done);
+  } catch (err) {
+    showAuthError(err.message);
+    if (err.status === 410) document.getElementById("reset-again-btn").hidden = false;
+  }
+  btn.disabled = false;
+});
+
+// The emailed link is …/hamnevesht/#reset=<token>. Take the token and drop it from the address bar.
+function openResetLink() {
+  const match = location.hash.match(/^#reset=([0-9a-f]{64})$/);
+  if (!match) return;
+  resetToken = match[1];
+  history.replaceState(null, "", location.pathname + location.search);
+  document.getElementById("reset-again-btn").hidden = true;
+  openAuthModal("reset");
+}
+window.addEventListener("hashchange", openResetLink);
+
 signupForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = document.getElementById("signup-name").value.trim();
@@ -1474,10 +1739,15 @@ signupForm.addEventListener("submit", async (e) => {
     showAuthError("رمز عبور باید حداقل ۶ کاراکتر و شامل یک حرف بزرگ و یک حرف کوچک انگلیسی باشد.");
     return;
   }
+  if (!identifier.includes("@") && !/^[a-z0-9._-]{3,30}$/.test(identifier)) {
+    showAuthError(I18N[currentLang].username_rule);
+    return;
+  }
 
   if (remoteAuth.enabled) {
     try {
-      const res = await apiRequest("signup", { name, identifier, password, avatar: signupAvatar });
+      const email = identifier.includes("@") ? "" : document.getElementById("signup-email").value.trim();
+      const res = await apiRequest("signup", { name, identifier, email, password, avatar: signupAvatar });
       remoteAuth.user = res.user;
       remoteAuth.history = res.history || [];
       signupForm.reset();
@@ -1622,6 +1892,7 @@ document.getElementById("profile-form").addEventListener("submit", (e) => {
   saveProfile({
     name,
     bio,
+    ...(remoteAuth.enabled ? { email: document.getElementById("profile-email-input").value.trim().toLowerCase() } : {}),
     avatar: selectedAvatar,
     updatedAt: Date.now()
   });
@@ -1641,6 +1912,12 @@ document.getElementById("history-list").addEventListener("click", (e) => {
     const item = loadRoomSession(dlBtn.dataset.downloadCode);
     if (!item) return;
     downloadBookSnapshot(item);
+    return;
+  }
+
+  const leaveBtn = e.target.closest("[data-leave-code]");
+  if (leaveBtn) {
+    leaveRoomForGood(leaveBtn.dataset.leaveCode, renderProfileView);
     return;
   }
 
@@ -1664,6 +1941,9 @@ document.getElementById("history-list").addEventListener("click", (e) => {
 function leaveToLobby() {
   document.body.classList.remove("focus-mode");
   cleanupNetwork();
+  clearStories();
+  hideDonePopup();
+  state.doneSeen.clear();
   state.mode = null;
   state.roomCode = "";
   state.matchStarted = false;
@@ -1887,7 +2167,7 @@ function renderChapters() {
   for (const ch of state.chapters) {
     const li = document.createElement("li");
     li.className = `chapter-item ${ch.id === state.activeChapterId ? "active" : ""}`;
-    li.innerHTML = `<span>${ch.title || "بدون عنوان"}</span><small>${countWords(ch.content)} کلمه</small>`;
+    li.innerHTML = `<span>${escapeHtml(ch.title || "بدون عنوان")}</span><small>${countWords(ch.content)} کلمه</small>`;
     li.addEventListener("click", () => {
       state.activeChapterId = ch.id;
       renderChapters();
@@ -2029,6 +2309,7 @@ function updateEditorStats() {
 }
 
 function updateOpponentUI() {
+  announceDone();
   const listEl = document.getElementById("arena-leaderboard");
   const countEl = document.getElementById("arena-player-count");
   const leadEl = document.getElementById("lead-indicator");
@@ -2216,6 +2497,10 @@ function saveFile(blob, title, ext) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
+function bookFileName(book) {
+  return book.author ? `${book.title} ${book.author}` : book.title;
+}
+
 function bookToMarkdown(book) {
   const body = book.chapters
     .map((ch) => `## ${ch.title}\n\n${(ch.content || "").trim()}`)
@@ -2239,7 +2524,7 @@ document.getElementById("download-pdf-btn").addEventListener("click", async (e) 
   btn.disabled = true;
   btn.textContent = "در حال ساخت PDF...";
   try {
-    saveFile(await createBookPdf(bookToDownload), bookToDownload.title, "pdf");
+    saveFile(await createBookPdf(bookToDownload), bookFileName(bookToDownload), "pdf");
     downloadModal.close();
     showToast("PDF کتاب دانلود شد!");
   } catch {
@@ -2251,7 +2536,7 @@ document.getElementById("download-pdf-btn").addEventListener("click", async (e) 
   }
 });
 document.getElementById("download-md-btn").addEventListener("click", () => {
-  saveFile(new Blob([bookToMarkdown(bookToDownload)], { type: "text/markdown;charset=utf-8" }), bookToDownload.title, "md");
+  saveFile(new Blob([bookToMarkdown(bookToDownload)], { type: "text/markdown;charset=utf-8" }), bookFileName(bookToDownload), "md");
   downloadModal.close();
   showToast("فایل کتاب دانلود شد!");
 });
@@ -2289,8 +2574,8 @@ function openResultModal(customSubtitle) {
     const row = document.createElement("div");
     row.className = `podium-row ${idx === 0 ? "winner" : ""}`;
     row.innerHTML = `
-      <span>${medals[idx] || idx + 1} ${p.avatar || "✍️"} ${p.name}${isMe ? " (شما)" : ""}</span>
-      <strong>${p.words || 0} <small style="font-size:0.75rem;color:var(--text-muted)">کلمه</small></strong>
+      <span>${medals[idx] || idx + 1} ${escapeHtml(p.avatar || "✍️")} ${escapeHtml(p.name)}${isMe ? " (شما)" : ""}</span>
+      <strong>${Number(p.words) || 0} <small style="font-size:0.75rem;color:var(--text-muted)">کلمه</small></strong>
     `;
     podiumEl.appendChild(row);
   });
@@ -2313,13 +2598,13 @@ function openResultModal(customSubtitle) {
   document.getElementById("result-subtitle").textContent = customSubtitle ? `${customSubtitle} — ${outcome}` : outcome;
 
   // Share my story excerpt for Showcase & Voting
-  const myStoryText = state.chapters.map((c) => `【${c.title}】\n${(c.content || "").trim()}`).join("\n\n").trim();
+  const myChapters = state.chapters.map((c) => ({ title: c.title, content: c.content || "" }));
   sharedStories[state.myPlayerId] = {
     id: state.myPlayerId,
     name: state.myName || "شما",
     avatar: getMyAvatar(),
     title: state.bookTitle || state.selectedTopic,
-    excerpt: myStoryText.slice(0, 700),
+    chapters: myChapters,
     votes: sharedStories[state.myPlayerId]?.votes || 0
   };
   sendPeerMessage({
@@ -2328,7 +2613,7 @@ function openResultModal(customSubtitle) {
     name: state.myName,
     avatar: getMyAvatar(),
     title: state.bookTitle || state.selectedTopic,
-    excerpt: myStoryText.slice(0, 700)
+    chapters: myChapters
   });
   renderStoryShowcase();
 
@@ -2336,7 +2621,43 @@ function openResultModal(customSubtitle) {
     playSound("win");
     launchConfetti();
   }
+  document.getElementById("modal-rematch-btn").hidden = state.mode === "guest";
+  const publish = document.getElementById("modal-publish-btn");
+  publish.disabled = false;
   if (!resultModal.open) resultModal.showModal();
+}
+
+// A small notice for five seconds whenever another writer says they're done.
+let donePopupTimer = null;
+
+function hideDonePopup() {
+  clearTimeout(donePopupTimer);
+  document.getElementById("done-pop").hidden = true;
+}
+
+function announceDone() {
+  if (!state.matchStarted) {
+    state.doneSeen.clear();
+    return;
+  }
+  const fresh = [];
+  for (const p of getOpponents()) {
+    if (!p.isDone) state.doneSeen.delete(p.id);
+    else if (!state.doneSeen.has(p.id)) {
+      state.doneSeen.add(p.id);
+      fresh.push(p);
+    }
+  }
+  if (!fresh.length) return;
+  const t = I18N[currentLang];
+  let text = fresh.map((p) => `${p.avatar || "✍️"} ${t.done_pop.replace("{name}", p.name)}`).join("\n");
+  if (state.mode === "host" && getOpponents().every((p) => !p.connected || p.isDone)) text += `\n${t.done_all}`;
+  const pop = document.getElementById("done-pop");
+  pop.textContent = text;
+  pop.hidden = false;
+  playSound("alert");
+  clearTimeout(donePopupTimer);
+  donePopupTimer = setTimeout(hideDonePopup, 5000);
 }
 
 // The host ends the race. A guest can only say "I'm done" (and take it back) while waiting for the host.
@@ -2428,12 +2749,14 @@ window.addEventListener("beforeunload", (e) => {
 
   syncProfileHeaderAndInputs();
   renderResumeBanner();
+  openResetLink();
   const params = new URLSearchParams(window.location.search);
   const rawRoom = params.get("room");
   if (!rawRoom) return;
 
   const code = normalizeCode(rawRoom);
-  if (loadRoomSession(code)) {
+  const known = loadRoomSession(code);
+  if (known && !hasLeft(known)) {
     resumeSavedRoom(code);
     return;
   }
@@ -2473,6 +2796,57 @@ const I18N = {
     close_room: "بستن کامل اتاق",
     ph_name: "نام مورد نظر خود را وارد کنید",
     ph_code: "مثلاً: HN-4829",
+    forgot_btn: "رمز را فراموش کرده‌ام",
+    forgot_title: "بازیابی رمز عبور",
+    forgot_sub: "نام کاربری یا ایمیلت را بنویس تا لینک انتخاب رمز تازه را برایت بفرستیم.",
+    forgot_send: "فرستادن لینک",
+    forgot_back: "بازگشت به ورود",
+    sent_title: "ایمیلت را ببین",
+    sent_sub: "اگر برای این حساب ایمیلی ثبت شده باشد، لینک تا چند دقیقهٔ دیگر می‌رسد. پوشهٔ اسپم را هم ببین. لینک ۳۰ دقیقه اعتبار دارد.",
+    reset_title: "رمز تازه انتخاب کن",
+    reset_sub: "بعد از ذخیره، با همین رمز وارد حسابت می‌شوی.",
+    reset_save: "ذخیرهٔ رمز و ورود",
+    reset_again: "گرفتن لینک تازه",
+    reset_done: "رمزت عوض شد و وارد حسابت شدی.",
+    reset_offline: "الان به سرور وصل نیستیم. کمی بعد دوباره امتحان کن.",
+    lbl_identifier: "نام کاربری یا ایمیل",
+    lbl_new_pass: "رمز عبور تازه",
+    lbl_email: "ایمیل (اختیاری)",
+    lbl_email_profile: "ایمیل برای بازیابی رمز",
+    email_hint: "بدون ایمیل، رمز فراموش‌شده قابل بازیابی نیست.",
+    username_rule: "نام کاربری فقط با حروف انگلیسی، عدد و . _ - باشد (۳ تا ۳۰ کاراکتر).",
+    username_hint: "نام کاربری فقط انگلیسی (حروف، عدد، . _ -) یا ایمیل",
+    voted: "رأی دادی",
+    no_text: "متنی نوشته نشده است.",
+    read_story: "خواندن کامل داستان",
+    download_story: "دانلود (PDF یا MD)",
+    gallery_title: "برترین نویسندگان و گالری داستان‌ها",
+    gallery_back: "بازگشت به صفحه اصلی",
+    lb_title: "برترین نویسندگان",
+    lb_hint: "بر اساس مجموع کلمات و پیروزی‌ها",
+    stories_title: "داستان‌های منتشرشده",
+    stories_hint: "داستان‌های برتر را بخوان و لایک کن",
+    loading: "در حال بارگذاری...",
+    lb_offline: "برای نمایش رتبه‌بندی جهانی از روی هاست PHP وارد شو.",
+    gallery_offline: "برای نمایش گالری عمومی از روی هاست PHP وارد شو.",
+    lb_empty: "هنوز نویسنده‌ای ثبت نشده.",
+    lb_error: "خطا در دریافت جدول برترین‌ها.",
+    gallery_empty: "هنوز داستانی منتشر نشده — اولین نفر باش!",
+    gallery_error: "خطا در دریافت گالری داستان‌ها.",
+    wins_unit: "پیروزی",
+    matches_unit: "مسابقه",
+    topic_label: "موضوع",
+    join_searching: "در حال پیدا کردن اتاق...",
+    join_missing: "چنین اتاقی نیست. کد {code} را دوباره ببین، یا شاید میزبان اتاق را بسته است.",
+    join_timeout: "به اتاق {code} وصل نشدیم. کد و اینترنتت را ببین و دوباره امتحان کن.",
+    join_full: "ظرفیت اتاق {code} تکمیل است.",
+    host_offline: "میزبان این اتاق الان آنلاین نیست.",
+    leave_room: "ترک اتاق",
+    leave_title: "ترک اتاق",
+    leave_msg: "دیگر در این اتاق نیستی و دکمهٔ «ادامه نوشتن» برایش برداشته می‌شود. متنت در تاریخچه می‌ماند و می‌توانی دانلودش کنی.",
+    left_toast: "از اتاق خارج شدی.",
+    done_pop: "{name} نوشتنش را تمام کرد",
+    done_all: "همه تمام کردند. می‌توانی مسابقه را پایان بدهی.",
     ph_identifier: "نام کاربری یا ایمیل خود را وارد کنید",
     ph_login_pass: "رمز عبور خود را وارد کنید",
     ph_signup_pass: "حداقل ۶ کاراکتر، یک حرف بزرگ و یک حرف کوچک انگلیسی",
@@ -2538,6 +2912,57 @@ const I18N = {
     close_room: "Close Room",
     ph_name: "Enter your desired name",
     ph_code: "e.g. HN-4829",
+    forgot_btn: "I forgot my password",
+    forgot_title: "Reset your password",
+    forgot_sub: "Enter your username or email and we'll send you a link to choose a new password.",
+    forgot_send: "Send link",
+    forgot_back: "Back to log in",
+    sent_title: "Check your email",
+    sent_sub: "If this account has an email, the link arrives in a few minutes. Check spam too. It works for 30 minutes.",
+    reset_title: "Choose a new password",
+    reset_sub: "Once saved, you'll be logged in with it.",
+    reset_save: "Save and log in",
+    reset_again: "Get a new link",
+    reset_done: "Your password is changed and you're logged in.",
+    reset_offline: "We can't reach the server right now. Try again shortly.",
+    lbl_identifier: "Username or email",
+    lbl_new_pass: "New password",
+    lbl_email: "Email (optional)",
+    lbl_email_profile: "Email for password recovery",
+    email_hint: "Without an email, a forgotten password can't be recovered.",
+    username_rule: "Usernames use English letters, numbers and . _ - (3 to 30 characters).",
+    username_hint: "English username (letters, numbers, . _ -) or an email",
+    voted: "voted",
+    no_text: "Nothing was written.",
+    read_story: "Read the whole story",
+    download_story: "Download (PDF or MD)",
+    gallery_title: "Top writers and story gallery",
+    gallery_back: "Back to home",
+    lb_title: "Top writers",
+    lb_hint: "By total words and wins",
+    stories_title: "Published stories",
+    stories_hint: "Read the best stories and like them",
+    loading: "Loading...",
+    lb_offline: "The global ranking needs the online server.",
+    gallery_offline: "The public gallery needs the online server.",
+    lb_empty: "No writers yet.",
+    lb_error: "Couldn't load the ranking.",
+    gallery_empty: "No stories yet. Be the first!",
+    gallery_error: "Couldn't load the stories.",
+    wins_unit: "wins",
+    matches_unit: "races",
+    topic_label: "Topic",
+    join_searching: "Looking for the room...",
+    join_missing: "There is no such room. Check the code {code}, or the host may have closed it.",
+    join_timeout: "Couldn't connect to room {code}. Check the code and your internet, then try again.",
+    join_full: "Room {code} is full.",
+    host_offline: "This room's host is offline right now.",
+    leave_room: "Leave room",
+    leave_title: "Leave room",
+    leave_msg: "You won't be in this room any more and it can't be resumed. Your text stays in your history to download.",
+    left_toast: "You left the room.",
+    done_pop: "{name} finished writing",
+    done_all: "Everyone is done. You can end the race.",
     ph_identifier: "Enter your username or email",
     ph_login_pass: "Enter your password",
     ph_signup_pass: "Min 6 chars, 1 uppercase & 1 lowercase letter",
@@ -2621,6 +3046,7 @@ function applyLanguage(lang) {
   applyDoneUI();
   setText("add-chapter-btn", t.add_chapter);
   setText("resume-last-btn", t.resume_btn);
+  setText("leave-last-btn", t.leave_room);
   setText("open-history-btn", t.history_btn);
 
   setPh("join-code", t.ph_code);
@@ -2635,6 +3061,9 @@ function applyLanguage(lang) {
   const brandSmall = document.querySelector(".brand-text small");
   if (brandStrong) brandStrong.textContent = t.brand_fa;
   if (brandSmall) brandSmall.textContent = t.brand_en;
+
+  const gallery = document.getElementById("view-gallery");
+  if (gallery && !gallery.hidden) loadGalleryView();
 }
 
 document.getElementById("lang-toggle")?.addEventListener("click", () => {
@@ -2685,7 +3114,7 @@ function appendChatMessage(author, text, isMe = false) {
   if (empty) empty.remove();
   const div = document.createElement("div");
   div.className = `chat-msg ${isMe ? "is-me" : ""}`;
-  div.innerHTML = `<strong>${author}:</strong><span></span>`;
+  div.innerHTML = `<strong>${escapeHtml(author)}:</strong><span></span>`;
   div.querySelector("span").textContent = text;
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
@@ -2780,6 +3209,14 @@ editorEl.addEventListener("keydown", (e) => {
 });
 
 // 4. Story Showcase & Creativity Voting
+const openStories = new Set();
+
+function clearStories() {
+  Object.keys(sharedStories).forEach((k) => delete sharedStories[k]);
+  myVotes.clear();
+  openStories.clear();
+}
+
 function renderStoryShowcase() {
   const wrap = document.getElementById("story-showcase-wrap");
   const list = document.getElementById("story-showcase-list");
@@ -2789,23 +3226,47 @@ function renderStoryShowcase() {
     wrap.hidden = true;
     return;
   }
+  const t = I18N[currentLang];
   wrap.hidden = false;
   list.innerHTML = "";
   for (const s of entries) {
     const isMe = s.id === state.myPlayerId;
     const voted = myVotes.has(s.id);
+    const written = (s.chapters || []).filter((c) => (c.content || "").trim());
     const card = document.createElement("div");
     card.className = "showcase-item";
     card.innerHTML = `
       <div class="showcase-head">
-        <strong>${s.avatar || "✍️"} ${s.name}${isMe ? " (شما)" : ""} — ${s.title}</strong>
-        <button type="button" class="btn btn-outline btn-sm" ${isMe || voted ? "disabled" : ""} data-vote-id="${s.id}">
-          ⭐ ${s.votes || 0}${voted ? " (رأی دادی)" : ""}
+        <strong>${escapeHtml(s.avatar || "✍️")} ${escapeHtml(s.name)}${isMe ? ` (${t.sample_you})` : ""} — ${escapeHtml(s.title)}</strong>
+        <button type="button" class="btn btn-outline btn-sm" ${isMe || voted ? "disabled" : ""} data-vote-id="${escapeHtml(s.id)}">
+          ⭐ ${Number(s.votes) || 0}${voted ? ` (${t.voted})` : ""}
         </button>
       </div>
-      <p class="showcase-excerpt">${s.excerpt ? "" : "متنی نوشته نشده است."}</p>
     `;
-    if (s.excerpt) card.querySelector(".showcase-excerpt").textContent = s.excerpt;
+    if (!written.length) {
+      card.insertAdjacentHTML("beforeend", `<p class="showcase-excerpt">${t.no_text}</p>`);
+    } else {
+      const text = written.map((c) => `${c.title}\n${c.content.trim()}`).join("\n\n");
+      const details = document.createElement("details");
+      details.innerHTML = `<summary class="btn btn-outline btn-sm">${t.read_story}</summary><p class="showcase-excerpt showcase-full" dir="auto"></p>`;
+      details.querySelector("p").textContent = text;
+      details.open = openStories.has(s.id);
+      details.addEventListener("toggle", () => openStories[details.open ? "add" : "delete"](s.id));
+      const download = document.createElement("button");
+      download.type = "button";
+      download.className = "btn btn-outline btn-sm showcase-download";
+      download.textContent = t.download_story;
+      download.addEventListener("click", () => downloadBookSnapshot({
+        bookTitle: s.title,
+        selectedTopic: state.selectedTopic,
+        myName: s.name,
+        chapters: s.chapters
+      }));
+      const actions = document.createElement("div");
+      actions.className = "showcase-actions";
+      actions.append(details, download);
+      card.appendChild(actions);
+    }
     list.appendChild(card);
   }
 }
@@ -2827,8 +3288,7 @@ document.getElementById("story-showcase-list")?.addEventListener("click", (e) =>
 // 5. Rematch Button
 document.getElementById("modal-rematch-btn")?.addEventListener("click", () => {
   resultModal.close();
-  Object.keys(sharedStories).forEach((k) => delete sharedStories[k]);
-  myVotes.clear();
+  clearStories();
   sendPeerMessage({ type: "rematch" });
   state.matchStarted = false;
   enterRoomUI();
@@ -2893,6 +3353,7 @@ document.getElementById("modal-publish-btn")?.addEventListener("click", async ()
         authorAvatar: getMyAvatar(),
         wordCount: state.myWords
       });
+      document.getElementById("modal-publish-btn").disabled = true;
       showToast("داستانت در گالری عمومی هم‌نوشت منتشر شد! 🌐");
     } catch (err) {
       showToast(err.message);
@@ -2906,13 +3367,14 @@ async function loadGalleryView() {
   const lbEl = document.getElementById("global-leaderboard");
   const galEl = document.getElementById("public-gallery-list");
   if (!lbEl || !galEl) return;
+  const t = I18N[currentLang];
 
-  lbEl.innerHTML = `<div class="history-empty">در حال بارگذاری...</div>`;
-  galEl.innerHTML = `<div class="history-empty">در حال بارگذاری...</div>`;
+  lbEl.innerHTML = `<div class="history-empty">${t.loading}</div>`;
+  galEl.innerHTML = `<div class="history-empty">${t.loading}</div>`;
 
   if (!remoteAuth.enabled) {
-    lbEl.innerHTML = `<div class="history-empty">برای نمایش رتبه‌بندی جهانی از روی هاست PHP وارد شو.</div>`;
-    galEl.innerHTML = `<div class="history-empty">برای نمایش گالری عمومی از روی هاست PHP وارد شو.</div>`;
+    lbEl.innerHTML = `<div class="history-empty">${t.lb_offline}</div>`;
+    galEl.innerHTML = `<div class="history-empty">${t.gallery_offline}</div>`;
     return;
   }
 
@@ -2920,47 +3382,48 @@ async function loadGalleryView() {
     const lbRes = await apiRequest("leaderboard");
     const rows = lbRes.leaderboard || [];
     const medals = ["🥇", "🥈", "🥉"];
-    lbEl.innerHTML = rows.length ? "" : `<div class="history-empty">هنوز نویسنده‌ای ثبت نشده.</div>`;
+    lbEl.innerHTML = rows.length ? "" : `<div class="history-empty">${t.lb_empty}</div>`;
     rows.forEach((r, i) => {
       const div = document.createElement("div");
       div.className = "glb-row";
       div.innerHTML = `
         <div style="display:flex;align-items:center;gap:0.6rem;">
           <span style="font-weight:800;min-width:22px;">${medals[i] || i + 1}</span>
-          <span style="font-size:1.3rem;">${r.avatar || "✍️"}</span>
-          <div><strong>${r.name}</strong><small>${r.wins || 0} پیروزی • ${r.matches || 0} مسابقه</small></div>
+          <span style="font-size:1.3rem;">${escapeHtml(r.avatar || "✍️")}</span>
+          <div><strong>${escapeHtml(r.name)}</strong><small>${Number(r.wins) || 0} ${t.wins_unit} • ${Number(r.matches) || 0} ${t.matches_unit}</small></div>
         </div>
-        <strong style="color:var(--accent);">${r.total_words || 0} کلمه</strong>
+        <strong style="color:var(--accent);">${Number(r.total_words) || 0} ${t.word_unit}</strong>
       `;
       lbEl.appendChild(div);
     });
   } catch {
-    lbEl.innerHTML = `<div class="history-empty">خطا در دریافت جدول برترین‌ها.</div>`;
+    lbEl.innerHTML = `<div class="history-empty">${t.lb_error}</div>`;
   }
 
   try {
     const galRes = await apiRequest("gallery");
     const stories = galRes.stories || [];
-    galEl.innerHTML = stories.length ? "" : `<div class="history-empty">هنوز داستانی منتشر نشده — اولین نفر باش!</div>`;
+    galEl.innerHTML = stories.length ? "" : `<div class="history-empty">${t.gallery_empty}</div>`;
     stories.forEach((st) => {
       const card = document.createElement("article");
       card.className = "gallery-story-card";
       card.innerHTML = `
         <h4></h4>
         <div class="gallery-story-meta">
-          <span>${st.author_avatar || "✍️"} ${st.author_name}</span>
-          <span>${st.word_count || 0} کلمه</span>
-          ${st.topic ? `<span>موضوع: ${st.topic}</span>` : ""}
+          <span>${escapeHtml(st.author_avatar || "✍️")} ${escapeHtml(st.author_name)}</span>
+          <span>${Number(st.word_count) || 0} ${t.word_unit}</span>
+          ${st.topic ? `<span>${t.topic_label}: ${escapeHtml(st.topic)}</span>` : ""}
         </div>
         <p class="gallery-story-body"></p>
-        <button type="button" class="btn btn-outline btn-sm" data-like-id="${st.id}">❤️ <span>${st.likes || 0}</span></button>
+        <button type="button" class="btn btn-outline btn-sm" data-like-id="${Number(st.id)}">❤️ <span>${Number(st.likes) || 0}</span></button>
       `;
       card.querySelector("h4").textContent = st.title;
+      card.querySelector("h4").dir = card.querySelector(".gallery-story-body").dir = "auto";
       card.querySelector(".gallery-story-body").textContent = st.content;
       galEl.appendChild(card);
     });
   } catch {
-    galEl.innerHTML = `<div class="history-empty">خطا در دریافت گالری داستان‌ها.</div>`;
+    galEl.innerHTML = `<div class="history-empty">${t.gallery_error}</div>`;
   }
 }
 

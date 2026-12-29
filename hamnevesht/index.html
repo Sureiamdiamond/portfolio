@@ -10,10 +10,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=26">
+  <link rel="stylesheet" href="styles.css?v=29">
   <script src="peerjs.min.js?v=1.5.4" defer></script>
   <script src="book-pdf.js?v=1" defer></script>
-  <script src="app.js?v=26" defer></script>
+  <script src="app.js?v=29" defer></script>
 </head>
 <body data-view="lobby" data-auth="guest">
   <header class="site-header">
@@ -105,6 +105,7 @@
           </div>
           <div class="resume-banner-actions">
             <button type="button" id="resume-last-btn" class="btn btn-primary btn-sm">ادامه نوشتن</button>
+            <button type="button" id="leave-last-btn" class="btn btn-outline btn-sm">ترک اتاق</button>
             <button type="button" id="open-history-btn" class="btn btn-outline btn-sm">همه تاریخچه‌ها</button>
           </div>
         </div>
@@ -137,6 +138,7 @@
                 <input type="text" id="join-code" placeholder="مثلاً: HN-4829" required maxlength="12" dir="ltr" class="code-input">
               </label>
               <button type="submit" class="btn btn-outline btn-lg" data-i18n="join_btn">ورود به اتاق</button>
+              <p id="join-error" class="auth-error" role="alert" hidden></p>
             </form>
           </div>
         </div>
@@ -419,6 +421,10 @@
                 <span>معرفی کوتاه (بیو)</span>
                 <input type="text" id="profile-bio-input" placeholder="عاشق داستان‌های معمایی و علمی‌تخیلی..." maxlength="80">
               </label>
+              <label class="field" id="profile-email-field">
+                <span data-i18n="lbl_email_profile">ایمیل برای بازیابی رمز</span>
+                <input type="email" id="profile-email-input" placeholder="name@example.com" maxlength="190" autocomplete="email" dir="ltr">
+              </label>
               <button type="submit" class="btn btn-primary">ذخیره تغییرات پروفایل</button>
               <button type="button" id="profile-logout-btn" class="btn btn-outline">خروج از حساب کاربری</button>
             </form>
@@ -470,24 +476,24 @@
       <div class="container">
         <div class="room-top">
           <div>
-            <h2>برترین نویسندگان و گالری داستان‌ها</h2>
+            <h2 data-i18n="gallery_title">برترین نویسندگان و گالری داستان‌ها</h2>
           </div>
-          <button type="button" id="gallery-back-btn" class="btn btn-outline">بازگشت به صفحه اصلی</button>
+          <button type="button" id="gallery-back-btn" class="btn btn-outline" data-i18n="gallery_back">بازگشت به صفحه اصلی</button>
         </div>
 
         <div class="gallery-layout">
           <div class="card">
             <div class="section-title-row">
-              <h3>برترین نویسندگان</h3>
-              <span class="hint">بر اساس مجموع کلمات و پیروزی‌ها</span>
+              <h3 data-i18n="lb_title">برترین نویسندگان</h3>
+              <span class="hint" data-i18n="lb_hint">بر اساس مجموع کلمات و پیروزی‌ها</span>
             </div>
             <div id="global-leaderboard" class="global-lb-list"></div>
           </div>
 
           <div class="card">
             <div class="section-title-row">
-              <h3>داستان‌های منتشرشده</h3>
-              <span class="hint">داستان‌های برتر را بخوان و لایک کن</span>
+              <h3 data-i18n="stories_title">داستان‌های منتشرشده</h3>
+              <span class="hint" data-i18n="stories_hint">داستان‌های برتر را بخوان و لایک کن</span>
             </div>
             <div id="public-gallery-list" class="public-gallery-list"></div>
           </div>
@@ -575,7 +581,34 @@
           <span>رمز عبور</span>
           <span class="pass-wrap"><input type="password" id="login-password" placeholder="رمز عبور خود را وارد کنید" required autocomplete="current-password" dir="ltr"><button type="button" class="pass-toggle" data-for="login-password" aria-pressed="false">نمایش</button></span>
         </label>
+        <button type="button" id="forgot-btn" class="forgot-link" data-i18n="forgot_btn">رمز را فراموش کرده‌ام</button>
         <button type="submit" class="btn btn-primary btn-lg">ورود به حساب</button>
+      </form>
+
+      <!-- Ask for a reset link -->
+      <form id="forgot-form" class="stack-form auth-form" hidden>
+        <label class="field">
+          <span data-i18n="lbl_identifier">نام کاربری یا ایمیل</span>
+          <input type="text" id="forgot-identifier" data-i18n-placeholder="ph_identifier" placeholder="نام کاربری یا ایمیل خود را وارد کنید" required autocomplete="username" dir="ltr">
+        </label>
+        <button type="submit" class="btn btn-primary btn-lg" data-i18n="forgot_send">فرستادن لینک</button>
+        <button type="button" class="btn btn-ghost" data-auth-back data-i18n="forgot_back">بازگشت به ورود</button>
+      </form>
+
+      <!-- Link was sent -->
+      <div id="forgot-sent" class="stack-form auth-form" hidden>
+        <button type="button" class="btn btn-outline btn-lg" data-auth-back data-i18n="forgot_back">بازگشت به ورود</button>
+      </div>
+
+      <!-- Choose a new password (opened from the emailed link) -->
+      <form id="reset-form" class="stack-form auth-form" hidden>
+        <label class="field">
+          <span data-i18n="lbl_new_pass">رمز عبور تازه</span>
+          <span class="pass-wrap"><input type="password" id="reset-password" aria-describedby="reset-rule" required minlength="6" autocomplete="new-password" dir="ltr"><button type="button" class="pass-toggle" data-for="reset-password" aria-pressed="false">نمایش</button></span>
+          <small id="reset-rule" class="field-hint" data-i18n="ph_signup_pass">حداقل ۶ کاراکتر، یک حرف بزرگ و یک حرف کوچک انگلیسی</small>
+        </label>
+        <button type="submit" class="btn btn-primary btn-lg" data-i18n="reset_save">ذخیرهٔ رمز و ورود</button>
+        <button type="button" id="reset-again-btn" class="btn btn-ghost" data-i18n="reset_again" hidden>گرفتن لینک تازه</button>
       </form>
 
       <!-- Sign Up Form -->
@@ -586,12 +619,18 @@
         </label>
         <label class="field">
           <span>نام کاربری یا ایمیل</span>
-          <input type="text" id="signup-identifier" placeholder="نام کاربری یا ایمیل خود را وارد کنید" required autocomplete="username" dir="ltr">
+          <input type="text" id="signup-identifier" placeholder="نام کاربری یا ایمیل خود را وارد کنید" required autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="120" aria-describedby="user-rule" dir="ltr">
+          <small id="user-rule" class="field-hint" data-i18n="username_hint">نام کاربری فقط انگلیسی (حروف، عدد، . _ -) یا ایمیل</small>
         </label>
         <label class="field">
           <span>رمز عبور</span>
           <span class="pass-wrap"><input type="password" id="signup-password" placeholder="رمز عبور خود را وارد کنید" aria-describedby="pass-rule" required minlength="6" autocomplete="new-password" dir="ltr"><button type="button" class="pass-toggle" data-for="signup-password" aria-pressed="false">نمایش</button></span>
           <small id="pass-rule" class="field-hint" data-i18n="ph_signup_pass">حداقل ۶ کاراکتر، یک حرف بزرگ و یک حرف کوچک انگلیسی</small>
+        </label>
+        <label class="field" id="signup-email-field">
+          <span data-i18n="lbl_email">ایمیل (اختیاری)</span>
+          <input type="email" id="signup-email" placeholder="name@example.com" maxlength="190" aria-describedby="email-hint" autocomplete="email" dir="ltr">
+          <small id="email-hint" class="field-hint" data-i18n="email_hint">بدون ایمیل، رمز فراموش‌شده قابل بازیابی نیست.</small>
         </label>
         <div class="field">
           <span>انتخاب آواتار</span>
@@ -601,6 +640,8 @@
       </form>
     </div>
   </dialog>
+
+  <div id="done-pop" class="done-pop" role="status" aria-live="polite" hidden></div>
 
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
