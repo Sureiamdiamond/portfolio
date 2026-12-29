@@ -151,7 +151,11 @@ function cleanEmail($value): ?string {
 }
 
 function resetMailFrom(): string {
-  return defined('MAIL_FROM') ? MAIL_FROM : 'noreply@parsabanitaba.ir';
+  if (defined('MAIL_FROM')) return MAIL_FROM;
+  // Mail from an address with no mailbox never arrives from this host. The hosting account's own
+  // mailbox (named after the account that owns this file) does.
+  $owner = get_current_user();
+  return (preg_match('/^[a-z0-9]+$/', $owner) && $owner !== 'root' ? $owner : 'noreply') . '@parsabanitaba.ir';
 }
 
 function sendResetMail(string $to, string $username, string $token): bool {
