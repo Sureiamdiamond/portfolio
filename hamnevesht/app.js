@@ -530,6 +530,42 @@ function checkAndNotifyAchievements() {
   }
 }
 
+// The author's published stories, each with a tick for "shown in the gallery".
+async function renderMyStories() {
+  const card = document.getElementById("my-stories-card");
+  const list = document.getElementById("my-stories");
+  card.hidden = true;
+  if (!remoteAuth.enabled || !remoteAuth.user) return;
+  const owner = remoteAuth.user.id;
+  let stories;
+  try { stories = (await apiRequest("my_stories")).stories; } catch { return; }
+  if (remoteAuth.user?.id !== owner) return;
+  card.hidden = false;
+  list.innerHTML = stories.length ? "" : `<div class="history-empty">هنوز داستانی در گالری منتشر نکرده‌ای.</div>`;
+  for (const st of stories) {
+    const row = document.createElement("label");
+    row.className = "history-item my-story";
+    row.innerHTML = `
+      <span class="history-main"><strong dir="auto"></strong>
+        <span class="history-meta"><span>${Number(st.word_count) || 0} کلمه</span><span>❤️ ${Number(st.likes) || 0}</span></span></span>
+      <span class="my-story-tick"><input type="checkbox" ${Number(st.hidden) ? "" : "checked"}> <span>نمایش در گالری</span></span>`;
+    row.querySelector("strong").textContent = st.title;
+    const box = row.querySelector("input");
+    box.addEventListener("change", async () => {
+      box.disabled = true;
+      try {
+        await apiRequest("set_story_visibility", { id: Number(st.id), visible: box.checked });
+        showToast(box.checked ? "داستان در گالری دیده می‌شود." : "داستان از گالری برداشته شد.");
+      } catch (err) {
+        box.checked = !box.checked;
+        showToast(err.message === "API_UNAVAILABLE" ? "ارتباط برقرار نشد. کمی بعد دوباره امتحان کن." : err.message);
+      }
+      box.disabled = false;
+    });
+    list.appendChild(row);
+  }
+}
+
 function renderProfileView() {
   const profile = loadProfile();
   const history = loadHistory();
@@ -585,6 +621,8 @@ function renderProfileView() {
     `;
     achGrid.appendChild(el);
   }
+
+  renderMyStories();
 
   // History list
   const histList = document.getElementById("history-list");
@@ -3979,6 +4017,12 @@ PDF، برای خواندن و چاپ|PDF, to read and print
 این داستان برای گالری خیلی بلند است.|This story is too long for the gallery.
 در یک ساعت گذشته زیاد منتشر کرده‌ای. کمی بعد دوباره امتحان کن.|You've published a lot this hour. Try again later.
 لطفاً همه فیلدها را کامل کن.|Please fill in every field.
+داستان‌های من در گالری|My stories in the gallery
+تیک را بردار تا دیگران آن داستان را نبینند|Untick a story to hide it from others
+هنوز داستانی در گالری منتشر نکرده‌ای.|You haven't published a story yet.
+نمایش در گالری|Show in gallery
+داستان در گالری دیده می‌شود.|The story is in the gallery.
+داستان از گالری برداشته شد.|The story is hidden from the gallery.
 خروج از اتاق میزبان|Leave your room
 خروج از اتاق مسابقه|Leave the race
 با خروج از اتاق، اتصال زنده برای رقیب متوقف می‌شود. آیا مطمئنی می‌خواهی خارج شوی؟|The others lose the live connection when you leave. Leave anyway?

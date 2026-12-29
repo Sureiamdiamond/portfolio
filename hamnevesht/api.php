@@ -640,6 +640,10 @@ function ensureGalleryTable(PDO $pdo): void {
     likes INT UNSIGNED NOT NULL DEFAULT 0,
     created_at BIGINT UNSIGNED NOT NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  // Set by the author to take a story out of the public gallery without deleting it.
+  if (!$pdo->query("SHOW COLUMNS FROM hamghalam_gallery LIKE 'hidden'")->fetch()) {
+    $pdo->exec('ALTER TABLE hamghalam_gallery ADD COLUMN hidden TINYINT(1) NOT NULL DEFAULT 0');
+  }
 }
 
 if ($action === 'leaderboard') {
@@ -658,8 +662,28 @@ if ($action === 'leaderboard') {
 
 if ($action === 'gallery') {
   ensureGalleryTable($pdo);
-  $stmt = $pdo->query('SELECT * FROM hamghalam_gallery ORDER BY likes DESC, created_at DESC LIMIT 30');
+  $stmt = $pdo->query('SELECT * FROM hamghalam_gallery WHERE hidden = 0 ORDER BY likes DESC, created_at DESC LIMIT 30');
   respond(['ok' => true, 'stories' => $stmt->fetchAll()]);
+}
+
+if ($action === 'my_stories') {
+  $uid = currentUserId();
+  if (!$uid) respond(['ok' => false, 'error' => 'ابتدا وارد حساب کاربری شو.'], 401);
+  ensureGalleryTable($pdo);
+  $stmt = $pdo->prepare('SELECT id, title, word_count, likes, created_at, hidden FROM hamghalam_gallery WHERE user_id = ? ORDER BY created_at DESC LIMIT 100');
+  $stmt->execute([$uid]);
+  respond(['ok' => true, 'stories' => $stmt->fetchAll()]);
+}
+
+if ($action === 'set_story_visibility' && $method === 'POST') {
+  $uid = currentUserId();
+  if (!$uid) respond(['ok' => false, 'error' => 'ابتدا وارد حساب کاربری شو.'], 401);
+  ensureGalleryTable($pdo);
+  $b = readJsonBody();
+  // Only the author's own row can change.
+  $pdo->prepare('UPDATE hamghalam_gallery SET hidden = ? WHERE id = ? AND user_id = ?')
+    ->execute([empty($b['visible']) ? 1 : 0, (int)($b['id'] ?? 0), $uid]);
+  respond(['ok' => true]);
 }
 
 if ($action === 'publish_story' && $method === 'POST') {
@@ -681,9 +705,13 @@ if ($action === 'publish_story' && $method === 'POST') {
   if ($title === '' || $content === '') {
     respond(['ok' => false, 'error' => 'عنوان و متن داستان برای انتشار الزامی است.'], 400);
   }
-  $same = $pdo->prepare('SELECT id FROM hamghalam_gallery WHERE author_name = ? AND title = ? AND content = ? LIMIT 1');
-  $same->execute([$authorName, $title, $content]);
-  if ($found = $same->fetchColumn()) respond(['ok' => true, 'id' => (int)$found]);
+  $same = $pdo->prepare('SELECT id FROM hamghalam_gallery WHERE user_id = ? AND title = ? AND content = ? LIMIT 1');
+  $same->execute([$uid, $title, $content]);
+  if ($found = $same->fetchColumn()) {
+    // Publishing it again puts a hidden story back.
+    $pdo->prepare('UPDATE hamghalam_gallery SET hidden = 0 WHERE id = ?')->execute([$found]);
+    respond(['ok' => true, 'id' => (int)$found]);
+  }
   if (noteTry($pdo, 'publish|' . $uid, 3600)[1] > 10) {
     respond(['ok' => false, 'error' => 'در یک ساعت گذشته زیاد منتشر کرده‌ای. کمی بعد دوباره امتحان کن.'], 429);
   }
