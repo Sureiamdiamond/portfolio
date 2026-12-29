@@ -646,6 +646,29 @@ function ensureGalleryTable(PDO $pdo): void {
   }
 }
 
+function ensureLikesTable(PDO $pdo): void {
+  $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_likes (user_id INT NOT NULL, story_id INT NOT NULL, created_at INT UNSIGNED NOT NULL DEFAULT 0, PRIMARY KEY (user_id, story_id))');
+  if (!$pdo->query("SHOW COLUMNS FROM hamghalam_likes LIKE 'created_at'")->fetch()) {
+    $pdo->exec('ALTER TABLE hamghalam_likes ADD COLUMN created_at INT UNSIGNED NOT NULL DEFAULT 0');
+  }
+}
+
+// The first 20 accounts that liked a story; likes without a name are only counted.
+if ($action === 'story_likers') {
+  ensureGalleryTable($pdo);
+  ensureLikesTable($pdo);
+  $id = (int)(readJsonBody()['id'] ?? 0);
+  $story = $pdo->prepare('SELECT likes FROM hamghalam_gallery WHERE id = ? AND hidden = 0');
+  $story->execute([$id]);
+  $likes = $story->fetchColumn();
+  if ($likes === false) respond(['ok' => false, 'error' => 'این مورد پیدا نشد.'], 404);
+  $stmt = $pdo->prepare('SELECT u.name, u.avatar FROM hamghalam_likes l JOIN hamghalam_users u ON u.id = l.user_id
+    WHERE l.story_id = ? ORDER BY l.created_at, l.user_id LIMIT 20');
+  $stmt->execute([$id]);
+  $people = $stmt->fetchAll();
+  respond(['ok' => true, 'people' => $people, 'others' => max(0, (int)$likes - count($people))]);
+}
+
 if ($action === 'leaderboard') {
   $sql = 'SELECT u.id, u.name, u.avatar,
       COALESCE(SUM(r.my_words), 0) AS total_words,
@@ -730,9 +753,9 @@ if ($action === 'like_story' && $method === 'POST') {
   $first = empty($_SESSION['liked'][$id]);
   if ($uid) {
     // Remembered per account, so logging out and in again doesn't add another like.
-    $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_likes (user_id INT NOT NULL, story_id INT NOT NULL, PRIMARY KEY (user_id, story_id))');
-    $mark = $pdo->prepare('INSERT IGNORE INTO hamghalam_likes (user_id, story_id) VALUES (?, ?)');
-    $mark->execute([$uid, $id]);
+    ensureLikesTable($pdo);
+    $mark = $pdo->prepare('INSERT IGNORE INTO hamghalam_likes (user_id, story_id, created_at) VALUES (?, ?, ?)');
+    $mark->execute([$uid, $id, time()]);
     $first = $first && $mark->rowCount() === 1;
   }
   if ($first) {

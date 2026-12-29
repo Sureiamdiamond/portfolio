@@ -10,10 +10,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=36">
+  <link rel="stylesheet" href="styles.css?v=37">
   <script src="peerjs.min.js?v=1.5.4" defer></script>
   <script src="book-pdf.js?v=1" defer></script>
-  <script src="app.js?v=36" defer></script>
+  <script src="app.js?v=37" defer></script>
 </head>
 <body data-view="lobby" data-auth="guest">
   <header class="site-header">
@@ -553,6 +553,17 @@
       <div class="modal-actions">
         <button type="button" id="confirm-ok-btn" class="btn btn-primary">تأیید</button>
         <button type="button" id="confirm-cancel-btn" class="btn btn-outline">انصراف</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="likers-modal" class="modal" aria-labelledby="likers-title">
+    <div class="modal-inner">
+      <h2 id="likers-title">لایک‌ها</h2>
+      <ul id="likers-list" class="likers-list"></ul>
+      <p id="likers-more" class="result-subtitle"></p>
+      <div class="modal-actions">
+        <button type="button" id="likers-close-btn" class="btn btn-outline">بستن</button>
       </div>
     </div>
   </dialog>

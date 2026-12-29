@@ -3774,7 +3774,7 @@ async function loadGalleryView() {
           ${st.topic ? `<span>${t.topic_label}: ${escapeHtml(st.topic)}</span>` : ""}
         </div>
         <p class="gallery-story-body"></p>
-        <button type="button" class="btn btn-outline btn-sm" data-like-id="${Number(st.id)}">❤️ <span>${Number(st.likes) || 0}</span></button>
+        <button type="button" class="btn btn-outline btn-sm" data-like-id="${Number(st.id)}" title="برای دیدن لایک‌کننده‌ها نگه دار">❤️ <span>${Number(st.likes) || 0}</span></button>
       `;
       card.querySelector("h4").textContent = st.title;
       card.querySelector("h4").dir = card.querySelector(".gallery-story-body").dir = "auto";
@@ -3789,16 +3789,61 @@ async function loadGalleryView() {
   }
 }
 
-document.getElementById("public-gallery-list")?.addEventListener("click", async (e) => {
-  const btn = e.target.closest("[data-like-id]");
-  if (!btn) return;
-  try {
-    const res = await apiRequest("like_story", { id: Number(btn.dataset.likeId) });
-    btn.querySelector("span").textContent = String(res.likes);
-    btn.disabled = true;
-    playSound("alert");
-  } catch {}
-});
+// Tap the heart to like; hold it for a second to see who liked the story.
+{
+  const gallery = document.getElementById("public-gallery-list");
+  const modal = document.getElementById("likers-modal");
+  let timer = null, held = false, x = 0, y = 0;
+  const stop = () => clearTimeout(timer);
+
+  async function showLikers(id) {
+    const list = document.getElementById("likers-list");
+    const more = document.getElementById("likers-more");
+    list.innerHTML = "";
+    more.textContent = "در حال بارگذاری…";
+    if (!modal.open) modal.showModal();
+    try {
+      const res = await apiRequest("story_likers", { id });
+      for (const person of res.people) {
+        const li = document.createElement("li");
+        li.dir = "auto";
+        li.textContent = `${person.avatar || "✍️"} ${person.name}`;
+        list.appendChild(li);
+      }
+      if (res.others > 0) more.textContent = res.people.length ? `و ${res.others} نفر دیگر` : `${res.others} نفر که نامشان ثبت نشده`;
+      else more.textContent = res.people.length ? "" : "هنوز کسی لایک نکرده است.";
+    } catch {
+      more.textContent = "ارتباط برقرار نشد. کمی بعد دوباره امتحان کن.";
+    }
+  }
+
+  gallery?.addEventListener("pointerdown", (e) => {
+    const btn = e.target.closest("[data-like-id]");
+    held = false;
+    stop();
+    if (!btn || e.button !== 0) return;
+    x = e.clientX;
+    y = e.clientY;
+    timer = setTimeout(() => { held = true; showLikers(Number(btn.dataset.likeId)); }, 1000);
+  });
+  gallery?.addEventListener("pointermove", (e) => { if (Math.hypot(e.clientX - x, e.clientY - y) > 10) stop(); });
+  for (const type of ["pointerup", "pointercancel", "pointerleave"]) gallery?.addEventListener(type, stop);
+  gallery?.addEventListener("contextmenu", (e) => { if (e.target.closest("[data-like-id]")) e.preventDefault(); });
+  gallery?.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-like-id]");
+    if (!btn) return;
+    // Letting go after a hold is not a like.
+    if (held) { held = false; return; }
+    if (btn.classList.contains("is-liked")) return;
+    try {
+      const res = await apiRequest("like_story", { id: Number(btn.dataset.likeId) });
+      btn.querySelector("span").textContent = String(res.likes);
+      btn.classList.add("is-liked");
+      playSound("alert");
+    } catch {}
+  });
+  document.getElementById("likers-close-btn").addEventListener("click", () => modal.close());
+}
 
 document.getElementById("gallery-nav-btn")?.addEventListener("click", () => {
   showView("gallery");
@@ -4023,6 +4068,10 @@ PDF، برای خواندن و چاپ|PDF, to read and print
 نمایش در گالری|Show in gallery
 داستان در گالری دیده می‌شود.|The story is in the gallery.
 داستان از گالری برداشته شد.|The story is hidden from the gallery.
+لایک‌ها|Likes
+بستن|Close
+برای دیدن لایک‌کننده‌ها نگه دار|Press and hold to see who liked it
+هنوز کسی لایک نکرده است.|No likes yet.
 خروج از اتاق میزبان|Leave your room
 خروج از اتاق مسابقه|Leave the race
 با خروج از اتاق، اتصال زنده برای رقیب متوقف می‌شود. آیا مطمئنی می‌خواهی خارج شوی؟|The others lose the live connection when you leave. Leave anyway?
@@ -4071,6 +4120,8 @@ PDF کتاب دانلود شد!|PDF downloaded!
 
 const faNumber = (s) => String(s).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
 const EN_PATTERNS = [
+  [/^و (\d+) نفر دیگر$/, (m, n) => `and ${n} more`],
+  [/^(\d+) نفر که نامشان ثبت نشده$/, (m, n) => `${n} without a saved name`],
   [/^([۰-۹0-9]+) (کلمه)$/, "$1 words"],
   [/^([۰-۹0-9]+) دقیقه$/, "$1 min"],
   [/^([۰-۹0-9]+) ساعت$/, "$1 h"],
