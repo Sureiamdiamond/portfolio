@@ -42,7 +42,7 @@
   --brand-blue: #8eabff;
   --brand-blue-hover: #a9c0ff;
   --brand-blue-soft: #1d2c62;
-  --hero: #1a3687;
+  --hero: #0f1838;
   --gold: #fbbf24;
   --opp: #8eabff;
   --opp-soft: #1d2c62;
@@ -1817,3 +1817,18 @@ body[data-view="arena"] .site-header { position: static; }
   #result-modal .story-showcase-wrap { order: 2; max-height: none; overflow: visible; margin-bottom: 0; flex: none; }
   #result-modal .result-podium { flex: none; }
 }
+
+[data-theme="dark"] .btn-solid { background: var(--brand-blue-soft); }
+[data-theme="dark"] .arena-topbar, [data-theme="dark"] .hero-band { border-bottom: 1px solid var(--border); }
+
+/* Dark theme: the hero's white sheet and button follow the dark surfaces */
+[data-theme="dark"] .race-sheet { background: var(--surface); color: var(--text); box-shadow: 0 18px 0 -8px #0a0f26; border: 1px solid var(--border); }
+[data-theme="dark"] .race-sheet small, [data-theme="dark"] .lane-count { color: var(--text-muted); }
+[data-theme="dark"] .lane-count strong { color: var(--text); }
+[data-theme="dark"] .lane { border-top-color: var(--border); }
+[data-theme="dark"] .race-clock { color: var(--accent); }
+[data-theme="dark"] .lane-a { --ink: var(--opp); }
+[data-theme="dark"] .lane-b { --ink: var(--accent); }
+[data-theme="dark"] .lane-c { --ink: var(--gold); }
+[data-theme="dark"] .btn-on-blue { background: var(--brand-blue-soft); color: var(--text); border-color: var(--border); }
+[data-theme="dark"] .btn-on-blue:hover { background: var(--bg-alt); }
