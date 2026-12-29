@@ -2984,3 +2984,30 @@ document.getElementById("gallery-back-btn")?.addEventListener("click", () => {
   renderResumeBanner();
   showView("lobby");
 });
+
+// The sample race on the lobby plays on a loop. Without motion it stays as drawn in the HTML.
+(function playSampleRace() {
+  const sheet = document.querySelector(".race-sheet");
+  if (!sheet || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const clock = sheet.querySelector(".race-clock");
+  // final width %, final words, how uneven the writer's pace is, and where that rhythm starts
+  const writers = [[77, 386, 0.8, 0], [68, 341, 0.9, 2.1], [42, 210, 0.7, 4.2]];
+  const lanes = [...sheet.querySelectorAll(".lane")].map((el, i) => ({ el, count: el.querySelector(".lane-count strong"), cfg: writers[i] }));
+  const RUN = 9000, HOLD = 2200;
+  const set = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+  const frame = (now) => {
+    requestAnimationFrame(frame);
+    if (!sheet.offsetParent) return;
+    const t = Math.min(1, (now % (RUN + HOLD)) / RUN);
+    const num = new Intl.NumberFormat(currentLang === "en" ? "en-US" : "fa-IR");
+    for (const { el, count, cfg: [width, words, uneven, phase] } of lanes) {
+      // Always moving forward: a steady pace plus bursts and pauses.
+      const p = t + uneven * (Math.sin(t * 22 + phase) - Math.sin(phase) - t * (Math.sin(22 + phase) - Math.sin(phase))) / 26;
+      el.style.setProperty("--w", `${(6 + (width - 6) * p).toFixed(2)}%`);
+      set(count, num.format(Math.round(words * p)));
+    }
+    const left = Math.round(900 - 378 * t); // 15:00 down to 08:42
+    set(clock, `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`);
+  };
+  requestAnimationFrame(frame);
+})();
