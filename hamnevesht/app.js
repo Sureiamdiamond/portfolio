@@ -302,6 +302,9 @@ function showToast(msg) {
 
 // View switching
 function showView(name) {
+  if ((name === "room" || name === "arena") && state.roomCode && state.mode !== "demo") {
+    try { localStorage.setItem(userKey("open_tab"), `${TAB_ID}|${state.roomCode}`); } catch {}
+  }
   viewLobby.hidden = name !== "lobby";
   viewRoom.hidden = name !== "room";
   viewArena.hidden = name !== "arena";
@@ -2115,6 +2118,9 @@ document.getElementById("history-list").addEventListener("click", (e) => {
 });
 
 function leaveToLobby() {
+  if (state.matchStarted) saveRoomSession();
+  clearInterval(state.timerId);
+  clearInterval(state.demoInterval);
   document.body.classList.remove("focus-mode");
   cleanupNetwork();
   clearStories();
@@ -2174,6 +2180,8 @@ document.getElementById("leave-room-btn").addEventListener("click", () => {
     onConfirm: leaveToLobby
   });
 });
+
+document.getElementById("arena-leave-btn").addEventListener("click", () => document.getElementById("leave-room-btn").click());
 
 document.getElementById("close-room-btn").addEventListener("click", () => {
   if (state.mode === "demo") {
@@ -2349,15 +2357,65 @@ function renderChapters() {
   for (const ch of state.chapters) {
     const li = document.createElement("li");
     li.className = `chapter-item ${ch.id === state.activeChapterId ? "active" : ""}`;
-    li.innerHTML = `<span>${escapeHtml(ch.title || "بدون عنوان")}</span><small>${countWords(ch.content)} کلمه</small>`;
-    li.addEventListener("click", () => {
+    li.innerHTML = `<span class="chapter-name">${escapeHtml(ch.title || "بدون عنوان")}</span><small>${countWords(ch.content)} کلمه</small>
+      <button type="button" class="chapter-act" data-act="rename" title="تغییر نام فصل" aria-label="تغییر نام فصل">✎</button>
+      ${state.chapters.length > 1 ? '<button type="button" class="chapter-act" data-act="delete" title="حذف فصل" aria-label="حذف فصل">✕</button>' : ""}`;
+    li.addEventListener("click", (e) => {
+      const act = e.target.closest("[data-act]")?.dataset.act;
+      if (act === "delete") {
+        askDeleteChapter(ch.id);
+        return;
+      }
       state.activeChapterId = ch.id;
       renderChapters();
       loadActiveChapter();
+      if (act === "rename") {
+        const title = document.getElementById("chapter-title-input");
+        title.focus();
+        title.select();
+      }
     });
     list.appendChild(li);
   }
 }
+
+function askDeleteChapter(id) {
+  if (document.getElementById("book-editor").readOnly) return;
+  const chapter = state.chapters.find((c) => c.id === id);
+  if (!chapter || state.chapters.length < 2) return;
+  openConfirmModal({
+    title: "حذف فصل",
+    message: "این فصل و نوشته‌اش برای همیشه حذف می‌شود. مطمئنی؟",
+    okLabel: "بله، حذف شود",
+    showRoomLink: false,
+    onConfirm: () => {
+      if (document.getElementById("book-editor").readOnly || state.chapters.length < 2) return;
+      const at = state.chapters.findIndex((c) => c.id === id);
+      if (at < 0) return;
+      state.chapters.splice(at, 1);
+      if (state.activeChapterId === id) state.activeChapterId = state.chapters[Math.max(0, at - 1)].id;
+      renderChapters();
+      loadActiveChapter();
+      saveDraftLocally();
+      broadcastTypingStatus(false);
+    }
+  });
+}
+
+// One tab per race: whoever opens it last writes, the older tab steps aside so it can't save over the newer text.
+const TAB_ID = Math.random().toString(36).slice(2);
+window.addEventListener("storage", (e) => {
+  if (e.key !== userKey("open_tab") || !e.newValue || !state.roomCode || state.mode === "demo") return;
+  const [tab, code] = e.newValue.split("|");
+  if (tab === TAB_ID || code !== state.roomCode) return;
+  clearTimeout(remoteSaveTimer);
+  pendingRoomSave = null;
+  state.matchStarted = false;
+  state.roomCode = "";
+  confirmModal.close();
+  leaveToLobby();
+  showToast("این اتاق در یک تب دیگر باز شد؛ نوشتن را همان‌جا ادامه بده.");
+});
 
 function loadActiveChapter() {
   const ch = getActiveChapter();
@@ -3910,6 +3968,16 @@ PDF، برای خواندن و چاپ|PDF, to read and print
 اتاق:|Room:
 کلمات شما:|Your words:
 برگشت به اتاق|Back to the room
+تغییر نام فصل|Rename chapter
+حذف فصل|Delete chapter
+این فصل و نوشته‌اش برای همیشه حذف می‌شود. مطمئنی؟|This chapter and its text will be gone for good. Sure?
+بله، حذف شود|Yes, delete it
+این اتاق در یک تب دیگر باز شد؛ نوشتن را همان‌جا ادامه بده.|This room is open in another tab now. Keep writing there.
+خروج از اتاق میزبان|Leave your room
+خروج از اتاق مسابقه|Leave the race
+با خروج از اتاق، اتصال زنده برای رقیب متوقف می‌شود. آیا مطمئنی می‌خواهی خارج شوی؟|The others lose the live connection when you leave. Leave anyway?
+آیا مطمئنی می‌خواهی از این اتاق خارج شوی؟|Leave this room?
+بله، خارج می‌شوم|Yes, leave
 آخرین مسابقه‌ات|Your last race
 مسابقه ناتمام داری!|You have an unfinished race
 ادامه نوشتن|Continue writing

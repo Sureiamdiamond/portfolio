@@ -1832,3 +1832,10 @@ body[data-view="arena"] .site-header { position: static; }
 [data-theme="dark"] .lane-c { --ink: var(--gold); }
 [data-theme="dark"] .btn-on-blue { background: var(--brand-blue-soft); color: var(--text); border-color: var(--border); }
 [data-theme="dark"] .btn-on-blue:hover { background: var(--bg-alt); }
+
+/* Chapters: rename and delete */
+.chapter-item { gap: 0.4rem; }
+.chapter-item .chapter-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chapter-act { flex: none; min-width: 38px; min-height: 38px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-muted); font: inherit; cursor: pointer; }
+.chapter-act:hover { border-color: var(--accent); color: var(--accent); }
+.chapter-title-input { border-bottom: 1px dashed var(--border); }
