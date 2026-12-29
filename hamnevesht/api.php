@@ -184,13 +184,15 @@ function sendResetMail(string $to, string $username, string $token): bool {
     'Message-ID' => '<' . bin2hex(random_bytes(12)) . '@' . substr(strrchr($from, '@'), 1) . '>',
     'Auto-Submitted' => 'auto-generated',
   ];
-  return mail(
-    $to,
-    '=?UTF-8?B?' . base64_encode('رمز موقت هم‌نوشت') . '?=',
-    $part('text/plain', $text) . $part('text/html', $html) . "--{$boundary}--\r\n",
-    $headers,
-    '-f' . $from
-  );
+  $subject = '=?UTF-8?B?' . base64_encode('رمز موقت هم‌نوشت') . '?=';
+  $message = $part('text/plain', $text) . $part('text/html', $html) . "--{$boundary}--\r\n";
+  if (@mail($to, $subject, $message, $headers, '-f' . $from)) return true;
+  $first = error_get_last()['message'] ?? 'no message';
+  // Some hosts refuse a chosen envelope sender: try again and let the server pick it.
+  if (@mail($to, $subject, $message, $headers)) return true;
+  error_log('hamnevesht: mail() failed. PHP ' . PHP_VERSION . '; sendmail_path=' . ini_get('sendmail_path')
+    . '; with -f: ' . $first . '; without: ' . (error_get_last()['message'] ?? 'no message'));
+  return false;
 }
 
 // Easy to type from a mail: no 0/O or 1/l/I. About 57 bits.
