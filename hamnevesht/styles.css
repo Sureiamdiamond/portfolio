@@ -1784,3 +1784,36 @@ body[data-view="arena"] .site-header { position: static; }
 .gallery-story-body { cursor: pointer; }
 .gallery-story-body.is-open { max-height: none; }
 @media (max-width: 720px) { .arena-top-actions { flex-wrap: wrap; overflow: visible; } }
+
+/* =========================================
+   Phones
+   ========================================= */
+@media (max-width: 720px) {
+  /* Race buttons: equal, full-width rows instead of a ragged wrap */
+  .arena-top-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .arena-top-actions .btn { flex: 1 1 30%; min-height: 40px; padding-inline: 0.4rem; }
+  /* Every writer visible at once, no sideways swiping */
+  .leaderboard-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; }
+  .lb-row { min-width: 0; }
+  .lb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lb-identity { min-width: 0; max-width: 100%; gap: 0.3rem; }
+  .lb-top { flex-direction: column; align-items: flex-start; gap: 0.15rem; }
+  .lb-row { font-size: 0.9rem; }
+  /* Two notices can show together: keep this one above the other */
+  .done-pop { bottom: 130px; }
+  /* Under 16px iPhones zoom the page when a field is tapped */
+  .chapter-title-input { font-size: 1rem; min-height: 40px; }
+  .twist-close { min-width: 40px; min-height: 40px; position: absolute; inset-block-start: 0.4rem; inset-inline-end: 0.4rem; margin: 0; }
+  #twist-banner { position: relative; }
+  .forgot-link { padding-block: 0.6rem; }
+  /* The pinned start button gets a solid strip behind it */
+  #start-match-btn { box-shadow: 0 0 0 0.75rem var(--bg); }
+  /* Result: scores, then the buttons, then the stories, with a single scroll */
+  #result-modal { width: 94vw; max-height: 92dvh; }
+  #result-modal .modal-inner { display: flex; flex-direction: column; padding: 1.2rem 1rem; }
+  #result-modal .modal-inner > .eyebrow { align-self: center; }
+  #result-modal .modal-actions { order: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 1rem; }
+  #result-modal #modal-rematch-btn { grid-column: 1 / -1; }
+  #result-modal .story-showcase-wrap { order: 2; max-height: none; overflow: visible; margin-bottom: 0; flex: none; }
+  #result-modal .result-podium { flex: none; }
+}
