@@ -1791,7 +1791,16 @@ document.querySelectorAll(".pass-toggle").forEach((btn) => {
   btn.addEventListener("click", () => {
     const input = document.getElementById(btn.dataset.for);
     const show = input.type === "password";
-    input.type = show ? "text" : "password";
+    // A fresh element: iPhone's suggested "strong password" stays masked if only the type changes.
+    const next = input.cloneNode();
+    next.type = show ? "text" : "password";
+    next.value = input.value;
+    if (show) {
+      next.setAttribute("autocapitalize", "none");
+      next.setAttribute("autocorrect", "off");
+      next.setAttribute("spellcheck", "false");
+    }
+    input.replaceWith(next);
     btn.textContent = show ? "پنهان" : "نمایش";
     btn.setAttribute("aria-pressed", String(show));
   });
