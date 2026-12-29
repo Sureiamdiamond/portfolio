@@ -10,9 +10,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=23">
+  <link rel="stylesheet" href="styles.css?v=24">
   <script src="peerjs.min.js?v=1.5.4" defer></script>
-  <script src="app.js?v=23" defer></script>
+  <script src="book-pdf.js?v=1" defer></script>
+  <script src="app.js?v=24" defer></script>
 </head>
 <body data-view="lobby" data-auth="guest">
   <header class="site-header">
@@ -512,7 +513,7 @@
       <div class="modal-actions">
         <button type="button" id="modal-rematch-btn" class="btn btn-primary">🔄 مسابقه دوباره!</button>
         <button type="button" id="modal-publish-btn" class="btn btn-outline">🌐 انتشار در گالری</button>
-        <button type="button" id="modal-download-btn" class="btn btn-outline">دانلود (.md)</button>
+        <button type="button" id="modal-download-btn" class="btn btn-outline">دانلود کتاب</button>
         <button type="button" id="modal-continue-btn" class="btn btn-outline">ادامه ویرایش</button>
         <button type="button" id="modal-home-btn" class="btn btn-ghost">صفحه اصلی</button>
       </div>
@@ -532,6 +533,19 @@
       <div class="modal-actions">
         <button type="button" id="confirm-ok-btn" class="btn btn-primary">تأیید</button>
         <button type="button" id="confirm-cancel-btn" class="btn btn-outline">انصراف</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Download format -->
+  <dialog id="download-modal" class="modal" aria-labelledby="download-title">
+    <div class="modal-inner">
+      <h2 id="download-title">دانلود کتاب</h2>
+      <p id="download-book-title" class="result-subtitle"></p>
+      <div class="download-options">
+        <button type="button" id="download-pdf-btn" class="btn btn-primary btn-lg">PDF، برای خواندن و چاپ</button>
+        <button type="button" id="download-md-btn" class="btn btn-outline btn-lg">Markdown، برای ویرایش</button>
+        <button type="button" id="download-cancel-btn" class="btn btn-ghost">انصراف</button>
       </div>
     </div>
   </dialog>

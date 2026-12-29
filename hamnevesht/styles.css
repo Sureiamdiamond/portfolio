@@ -1756,3 +1756,6 @@ body[data-view="arena"] .site-header { position: static; }
 }
 
 [data-theme="dark"] .auth-tab.active { background: var(--border); }
+
+.download-options { display: grid; gap: 0.7rem; }
+.lb-speed { display: inline-flex; align-items: center; gap: 0.4rem; }

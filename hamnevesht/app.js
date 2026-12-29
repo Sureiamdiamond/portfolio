@@ -542,7 +542,7 @@ function renderProfileView() {
       </div>
       <div class="history-actions">
         <button type="button" class="btn btn-primary btn-sm" data-resume-code="${item.roomCode}">ادامه نوشتن</button>
-        <button type="button" class="btn btn-outline btn-sm" data-download-code="${item.roomCode}">دانلود (.md)</button>
+        <button type="button" class="btn btn-outline btn-sm" data-download-code="${item.roomCode}">دانلود</button>
         <button type="button" class="btn btn-ghost btn-sm" data-delete-code="${item.roomCode}">حذف</button>
       </div>
     `;
@@ -2026,41 +2026,60 @@ function updateOpponentUI() {
   if (countEl) countEl.textContent = String(sorted.length);
 
   const medals = ["🥇", "🥈", "🥉", "۴"];
-  listEl.innerHTML = "";
   const elapsedMin = Math.max(0.25, ((state.durationMin * 60) - state.remainingSec) / 60);
+
+  // Rows are kept and updated in place: rebuilding them on every word restarted the typing animation
+  const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+  const rows = new Map([...listEl.children].map((el) => [el.dataset.playerId, el]));
 
   sorted.forEach((p, idx) => {
     const isMe = p.id === state.myPlayerId;
     const wpm = Math.round((p.words || 0) / elapsedMin);
     const pct = Math.min(100, Math.round(((p.words || 0) / state.wordGoal) * 100));
-    const typingHtml = p.isTyping
-      ? `<span class="typing-inline">در حال نوشتن <span class="typing-dots"><span></span><span></span><span></span></span></span>`
-      : `<span>${p.connected ? "در حال فکر کردن..." : "آفلاین"}</span>`;
 
-    const row = document.createElement("div");
-    row.className = `lb-row ${isMe ? "is-me" : ""}`;
-    row.innerHTML = `
-      <div class="lb-top">
-        <div class="lb-identity">
-          <span class="lb-rank">${medals[idx] || idx + 1}</span>
-          <span>${p.avatar || "✍️"}</span>
-          <span class="lb-name">${p.name}${isMe ? " (شما)" : ""}</span>
+    let row = rows.get(p.id);
+    rows.delete(p.id);
+    if (!row) {
+      row = document.createElement("div");
+      row.dataset.playerId = p.id;
+      row.innerHTML = `
+        <div class="lb-top">
+          <div class="lb-identity">
+            <span class="lb-rank"></span>
+            <span class="lb-avatar"></span>
+            <span class="lb-name"></span>
+          </div>
+          <span class="lb-words"></span>
         </div>
-        <span class="lb-words">${p.words || 0} کلمه</span>
-      </div>
-      <div class="lb-sub">
-        ${typingHtml}
-        <span style="display:inline-flex;gap:0.4rem;align-items:center;">
-          <span class="wpm-pill">${wpm} WPM</span>
-          <span>${pct}%</span>
-        </span>
-      </div>
-      <div class="progress-track">
-        <div class="progress-fill ${isMe ? "my-fill" : "opponent-fill"}" style="width: ${pct}%"></div>
-      </div>
-    `;
-    listEl.appendChild(row);
+        <div class="lb-sub">
+          <span class="typing-inline" hidden>در حال نوشتن <span class="typing-dots"><span></span><span></span><span></span></span></span>
+          <span class="lb-idle"></span>
+          <span class="lb-speed">
+            <span class="wpm-pill"></span>
+            <span class="lb-pct"></span>
+          </span>
+        </div>
+        <div class="progress-track"><div class="progress-fill"></div></div>
+      `;
+    }
+    row.className = `lb-row ${isMe ? "is-me" : ""}`;
+    const part = (cls) => row.querySelector(`.${cls}`);
+    setText(part("lb-rank"), String(medals[idx] || idx + 1));
+    setText(part("lb-avatar"), p.avatar || "✍️");
+    setText(part("lb-name"), `${p.name}${isMe && p.name !== "شما" ? " (شما)" : ""}`);
+    setText(part("lb-words"), `${p.words || 0} کلمه`);
+    setText(part("wpm-pill"), `${wpm} WPM`);
+    setText(part("lb-pct"), `${pct}%`);
+    part("typing-inline").hidden = !p.isTyping;
+    part("lb-idle").hidden = Boolean(p.isTyping);
+    setText(part("lb-idle"), p.connected ? "در حال فکر کردن..." : "آفلاین");
+    const fill = part("progress-fill");
+    fill.className = `progress-fill ${isMe ? "my-fill" : "opponent-fill"}`;
+    fill.style.width = `${pct}%`;
+    // Move a row only when its rank really changed
+    if (listEl.children[idx] !== row) listEl.insertBefore(row, listEl.children[idx] || null);
   });
+  rows.forEach((row) => row.remove());
 
   const myRank = sorted.findIndex((p) => p.id === state.myPlayerId);
   if (sorted.length < 2 || myRank < 0) {
@@ -2162,24 +2181,66 @@ document.getElementById("focus-mode-btn").addEventListener("click", (e) => {
 });
 
 // Export book as Markdown
-function downloadBookSnapshot(snap) {
-  const title = (snap.bookTitle || "").trim() || snap.selectedTopic || "کتاب هم‌نوشت";
+function bookDetails(snap) {
   const chapters = snap.chapters || [];
-  const words = chapters.reduce((s, c) => s + countWords(c.content || ""), 0);
-  const body = chapters
-    .map((ch) => `## ${ch.title}\n\n${(ch.content || "").trim()}`)
-    .join("\n\n---\n\n");
-  const fullText = `# ${title}\n\nنویسنده: ${snap.myName || ""}\nموضوع مسابقه: ${snap.selectedTopic || ""}\nتعداد کلمات: ${words}\n\n${body}\n`;
+  return {
+    title: (snap.bookTitle || "").trim() || snap.selectedTopic || "کتاب هم‌نوشت",
+    author: snap.myName || "",
+    topic: snap.selectedTopic || "",
+    words: chapters.reduce((s, c) => s + countWords(c.content || ""), 0),
+    chapters
+  };
+}
 
-  const blob = new Blob([fullText], { type: "text/markdown;charset=utf-8" });
+function saveFile(blob, title, ext) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${title.replace(/\s+/g, "-")}.md`;
+  a.download = `${title.replace(/[\\/:*?"<>|]/g, "").trim().replace(/\s+/g, "-") || "hamnevesht"}.${ext}`;
   a.click();
-  URL.revokeObjectURL(url);
-  showToast("فایل کتاب دانلود شد!");
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
+
+function bookToMarkdown(book) {
+  const body = book.chapters
+    .map((ch) => `## ${ch.title}\n\n${(ch.content || "").trim()}`)
+    .join("\n\n---\n\n");
+  return `# ${book.title}\n\nنویسنده: ${book.author}\nموضوع مسابقه: ${book.topic}\nتعداد کلمات: ${book.words}\n\n${body}\n`;
+}
+
+// Every download button opens the same small dialog: PDF or Markdown
+const downloadModal = document.getElementById("download-modal");
+let bookToDownload = null;
+
+function downloadBookSnapshot(snap) {
+  bookToDownload = bookDetails(snap);
+  document.getElementById("download-book-title").textContent = bookToDownload.title;
+  downloadModal.showModal();
+}
+
+document.getElementById("download-pdf-btn").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "در حال ساخت PDF...";
+  try {
+    saveFile(await createBookPdf(bookToDownload), bookToDownload.title, "pdf");
+    downloadModal.close();
+    showToast("PDF کتاب دانلود شد!");
+  } catch {
+    downloadModal.close();
+    showToast("ساخت PDF انجام نشد. نسخه Markdown را دانلود کن.");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+});
+document.getElementById("download-md-btn").addEventListener("click", () => {
+  saveFile(new Blob([bookToMarkdown(bookToDownload)], { type: "text/markdown;charset=utf-8" }), bookToDownload.title, "md");
+  downloadModal.close();
+  showToast("فایل کتاب دانلود شد!");
+});
+document.getElementById("download-cancel-btn").addEventListener("click", () => downloadModal.close());
 
 function exportBook() {
   downloadBookSnapshot({
