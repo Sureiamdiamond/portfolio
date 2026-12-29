@@ -190,18 +190,26 @@ function sendResetMail(string $to, string $username, string $token): bool {
   ];
   $subject = '=?UTF-8?B?' . base64_encode('رمز موقت هم‌نوشت') . '?=';
   $message = $part('text/plain', $text) . $part('text/html', $html) . "--{$boundary}--\r\n";
-  if (@mail($to, $subject, $message, $headers, '-f' . $from)) return true;
-  // Some hosts refuse a chosen envelope sender: try again and let the server pick it.
-  if (@mail($to, $subject, $message, $headers)) return true;
-  // This host's mail() can fail on its own (empty sendmail_path): hand the message to the server directly.
+  // The server's own SMTP first: it is the only route here that answers with a queue id.
+  // mail() on this host fails or reports nothing, so it is the last resort.
   $raw = 'Date: ' . date('r') . "\r\nTo: {$to}\r\nSubject: {$subject}\r\n";
   foreach ($headers as $name => $value) $raw .= "{$name}: {$value}\r\n";
   $raw .= "\r\n" . $message;
+  $smtp = sendViaLocalSmtp($from, $to, $raw, 'tcp://127.0.0.1:25', $accepted);
+  if ($smtp === '') {
+    error_log('hamnevesht: reset mail handed to smtp: ' . $accepted);
+    return true;
+  }
   $sendmail = sendViaSendmail($from, $raw);
-  if ($sendmail === '') return true;
-  $smtp = sendViaLocalSmtp($from, $to, $raw);
-  if ($smtp === '') return true;
-  error_log('hamnevesht: no way to send mail. PHP ' . PHP_VERSION . "; mail() refused; sendmail: {$sendmail}; smtp: {$smtp}");
+  if ($sendmail === '') {
+    error_log("hamnevesht: reset mail handed to sendmail (smtp: {$smtp})");
+    return true;
+  }
+  if (@mail($to, $subject, $message, $headers, '-f' . $from) || @mail($to, $subject, $message, $headers)) {
+    error_log("hamnevesht: reset mail handed to mail() (smtp: {$smtp}; sendmail: {$sendmail})");
+    return true;
+  }
+  error_log('hamnevesht: no way to send mail. PHP ' . PHP_VERSION . "; smtp: {$smtp}; sendmail: {$sendmail}");
   return false;
 }
 
@@ -220,14 +228,16 @@ function sendViaSendmail(string $from, string $raw): string {
   return $code === 0 ? '' : "exit {$code} " . substr($out, 0, 200);
 }
 
-function sendViaLocalSmtp(string $from, string $to, string $raw, string $server = 'tcp://127.0.0.1:25'): string {
+function sendViaLocalSmtp(string $from, string $to, string $raw, string $server = 'tcp://127.0.0.1:25', ?string &$accepted = null): string {
   $socket = @stream_socket_client($server, $errno, $error, 8);
   if (!$socket) return "connect: {$error}";
   stream_set_timeout($socket, 8);
-  $say = function (?string $line, string $want) use ($socket): string {
+  $say = function (?string $line, string $want) use ($socket, &$accepted): string {
     if ($line !== null) fwrite($socket, $line . "\r\n");
     do { $reply = (string)fgets($socket, 1024); } while (isset($reply[3]) && $reply[3] === '-');
-    return str_starts_with($reply, $want) ? '' : trim($reply ?: 'no reply');
+    if (!str_starts_with($reply, $want)) return trim($reply ?: 'no reply');
+    $accepted = trim($reply);
+    return '';
   };
   $body = preg_replace('/^\./m', '..', rtrim($raw, "\r\n"));
   $steps = [[null, '220'], ['EHLO parsabanitaba.ir', '250'], ["MAIL FROM:<{$from}>", '250'], ["RCPT TO:<{$to}>", '25'], ['DATA', '354'], [$body . "\r\n.", '250']];
