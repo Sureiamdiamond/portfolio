@@ -1,0 +1,16 @@
+# Hamnevesht has its own domain, hamnevesht.ir, whose document root is this folder (a cPanel addon domain).
+# This file replaces the parent folder's rewrite rules for requests in this folder; its headers and file blocks still apply.
+RewriteEngine On
+
+# The old address on the portfolio domain moves to the new domain, keeping the rest of the path and the query.
+RewriteCond %{HTTP_HOST} ^(www\.)?parsabanitaba\.ir$ [NC]
+RewriteRule ^(.*)$ https://hamnevesht.ir/$1 [R=301,L,QSA]
+
+# One HTTPS address for the new domain: http -> https and www -> apex.
+RewriteCond %{HTTPS} off [OR]
+RewriteCond %{HTTP_HOST} ^www\. [NC]
+RewriteCond %{HTTP_HOST} ^(www\.)?hamnevesht\.ir$ [NC]
+RewriteRule ^(.*)$ https://hamnevesht.ir/$1 [R=301,L,QSA]
+
+# The database settings file is never served (PHP would run it and print nothing, but there is no reason to allow it).
+RewriteRule ^config(\.sample)?\.php$ - [F,L]
