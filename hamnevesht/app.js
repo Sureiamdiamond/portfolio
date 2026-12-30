@@ -619,7 +619,7 @@ async function renderMyStories() {
     row.innerHTML = `
       <span class="history-main"><strong dir="auto"></strong>
         <span class="history-meta"><span>${Number(st.word_count) || 0} کلمه</span><span>❤️ ${Number(st.likes) || 0}</span></span></span>
-      <span class="my-story-tick"><input type="checkbox" ${Number(st.hidden) ? "" : "checked"}> <span>نمایش در گالری</span></span>`;
+      <span class="my-story-tick"><input type="checkbox" ${Number(st.hidden) || Number(st.blocked) ? "" : "checked"} ${Number(st.blocked) ? "disabled" : ""}> <span>${Number(st.blocked) ? "مدیر سایت پنهانش کرده" : "نمایش در گالری"}</span></span>`;
     row.querySelector("strong").textContent = st.title;
     const box = row.querySelector("input");
     box.addEventListener("change", async () => {
@@ -4372,6 +4372,7 @@ PDF، برای خواندن و چاپ|PDF, to read and print
 این حساب با ایمیل است و نمی‌تواند بدون ایمیل باشد.|This account signs in by email, so it needs one.
 چند بار پشت هم اشتباه وارد شد. ۱۵ دقیقه دیگر امتحان کن.|Too many wrong tries. Wait 15 minutes.
 تأیید و ساخت حساب|Confirm and create account
+مدیر سایت پنهانش کرده|Hidden by the site admin
 خروج از اتاق میزبان|Leave your room
 خروج از اتاق مسابقه|Leave the race
 با خروج از اتاق، اتصال زنده برای رقیب متوقف می‌شود. آیا مطمئنی می‌خواهی خارج شوی؟|The others lose the live connection when you leave. Leave anyway?

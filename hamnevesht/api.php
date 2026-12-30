@@ -714,6 +714,10 @@ function ensureGalleryTable(PDO $pdo): void {
   if (!$pdo->query("SHOW COLUMNS FROM hamghalam_gallery LIKE 'hidden'")->fetch()) {
     $pdo->exec('ALTER TABLE hamghalam_gallery ADD COLUMN hidden TINYINT(1) NOT NULL DEFAULT 0');
   }
+  // Set by the site admin; the author can't undo it.
+  if (!$pdo->query("SHOW COLUMNS FROM hamghalam_gallery LIKE 'blocked'")->fetch()) {
+    $pdo->exec('ALTER TABLE hamghalam_gallery ADD COLUMN blocked TINYINT(1) NOT NULL DEFAULT 0');
+  }
 }
 
 function ensureLikesTable(PDO $pdo): void {
@@ -728,7 +732,7 @@ if ($action === 'story_likers') {
   ensureGalleryTable($pdo);
   ensureLikesTable($pdo);
   $id = (int)(readJsonBody()['id'] ?? 0);
-  $story = $pdo->prepare('SELECT likes FROM hamghalam_gallery WHERE id = ? AND hidden = 0');
+  $story = $pdo->prepare('SELECT likes FROM hamghalam_gallery WHERE id = ? AND hidden = 0 AND blocked = 0');
   $story->execute([$id]);
   $likes = $story->fetchColumn();
   if ($likes === false) respond(['ok' => false, 'error' => 'این مورد پیدا نشد.'], 404);
@@ -755,7 +759,7 @@ if ($action === 'leaderboard') {
 
 if ($action === 'gallery') {
   ensureGalleryTable($pdo);
-  $stmt = $pdo->query('SELECT * FROM hamghalam_gallery WHERE hidden = 0 ORDER BY likes DESC, created_at DESC LIMIT 30');
+  $stmt = $pdo->query('SELECT * FROM hamghalam_gallery WHERE hidden = 0 AND blocked = 0 ORDER BY likes DESC, created_at DESC LIMIT 30');
   respond(['ok' => true, 'stories' => $stmt->fetchAll()]);
 }
 
@@ -763,7 +767,7 @@ if ($action === 'my_stories') {
   $uid = currentUserId();
   if (!$uid) respond(['ok' => false, 'error' => 'ابتدا وارد حساب کاربری شو.'], 401);
   ensureGalleryTable($pdo);
-  $stmt = $pdo->prepare('SELECT id, title, word_count, likes, created_at, hidden FROM hamghalam_gallery WHERE user_id = ? ORDER BY created_at DESC LIMIT 100');
+  $stmt = $pdo->prepare('SELECT id, title, word_count, likes, created_at, hidden, blocked FROM hamghalam_gallery WHERE user_id = ? ORDER BY created_at DESC LIMIT 100');
   $stmt->execute([$uid]);
   respond(['ok' => true, 'stories' => $stmt->fetchAll()]);
 }
@@ -837,6 +841,144 @@ if ($action === 'like_story' && $method === 'POST') {
   $get->execute([$id]);
   $row = $get->fetch();
   respond(['ok' => true, 'likes' => (int)($row['likes'] ?? 0)]);
+}
+
+// ---- Admin panel (admin.html) ----
+// Admins live only in the database (table hamghalam_admins: username, password hash). Nothing about them is in the code.
+const ADMIN_IDLE = 2 * 60 * 60;
+
+function ensureAdminTable(PDO $pdo): void {
+  $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_admins (
+    username VARCHAR(60) NOT NULL PRIMARY KEY,
+    password_hash VARCHAR(255) NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+}
+
+function adminHash(PDO $pdo, string $username): string {
+  $get = $pdo->prepare('SELECT password_hash FROM hamghalam_admins WHERE username = ?');
+  $get->execute([$username]);
+  return (string)$get->fetchColumn();
+}
+
+// The signed-in admin, or nobody: idle sessions end, and so do sessions from before a password change.
+function requireAdmin(PDO $pdo): string {
+  ensureAdminTable($pdo);
+  $admin = $_SESSION['hn_admin'] ?? null;
+  if ($admin && time() - $admin['seen'] < ADMIN_IDLE) {
+    $hash = adminHash($pdo, $admin['name']);
+    if ($hash !== '' && hash_equals(passwordMark($hash), $admin['mark'])) {
+      $_SESSION['hn_admin']['seen'] = time();
+      return $admin['name'];
+    }
+  }
+  unset($_SESSION['hn_admin']);
+  respond(['ok' => false, 'error' => 'دوباره وارد شو.'], 401);
+}
+
+if (strpos((string)$action, 'admin_') === 0) {
+  // Changes only come as JSON from our own page, which another site can't send with the cookie.
+  if ($method === 'POST' && stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') !== 0) {
+    respond(['ok' => false, 'error' => 'درخواست نامعتبر است.'], 400);
+  }
+}
+
+if ($action === 'admin_login' && $method === 'POST') {
+  ensureAdminTable($pdo);
+  $body = readJsonBody();
+  $username = trim((string)($body['username'] ?? ''));
+  [$pairTry, $pairCount] = noteTry($pdo, 'admin|' . clientIp(), 900);
+  [$allTry, $allCount] = noteTry($pdo, 'admin-all', 3600);
+  if ($pairCount > 5 || $allCount > 60) respond(['ok' => false, 'error' => 'تلاش‌ها زیاد شد. ۱۵ دقیقه دیگر امتحان کن.'], 429);
+  $hash = adminHash($pdo, $username);
+  if ($hash === '' || !password_verify((string)($body['password'] ?? ''), $hash)) {
+    respond(['ok' => false, 'error' => 'نام کاربری یا رمز عبور اشتباه است.'], 401);
+  }
+  forgetTry($pdo, $pairTry); forgetTry($pdo, $allTry);
+  session_regenerate_id(true);
+  $_SESSION['hn_admin'] = ['name' => $username, 'mark' => passwordMark($hash), 'seen' => time()];
+  respond(['ok' => true]);
+}
+
+if ($action === 'admin_logout' && $method === 'POST') {
+  unset($_SESSION['hn_admin']);
+  respond(['ok' => true]);
+}
+
+if ($action === 'admin_data') {
+  requireAdmin($pdo);
+  ensureResetSchema($pdo);
+  ensureGalleryTable($pdo);
+  $count = fn(string $sql): int => (int)$pdo->query($sql)->fetchColumn();
+  $day = (time() - 86400) * 1000;
+  $week = (time() - 7 * 86400) * 1000;
+  respond([
+    'ok' => true,
+    'stats' => [
+      'users' => $count('SELECT COUNT(*) FROM hamghalam_users'),
+      'newToday' => $count("SELECT COUNT(*) FROM hamghalam_users WHERE created_at > {$day}"),
+      'newWeek' => $count("SELECT COUNT(*) FROM hamghalam_users WHERE created_at > {$week}"),
+      'races' => $count('SELECT COUNT(*) FROM hamghalam_rooms'),
+      'words' => $count('SELECT COALESCE(SUM(my_words), 0) FROM hamghalam_rooms'),
+      'stories' => $count('SELECT COUNT(*) FROM hamghalam_gallery'),
+    ],
+    'users' => $pdo->query('SELECT u.id, u.name, u.avatar, u.identifier, u.email, u.created_at,
+        (SELECT COUNT(*) FROM hamghalam_rooms r WHERE r.user_id = u.id) AS races,
+        (SELECT COUNT(*) FROM hamghalam_gallery g WHERE g.user_id = u.id) AS stories
+      FROM hamghalam_users u ORDER BY u.created_at DESC LIMIT 1000')->fetchAll(),
+    'stories' => $pdo->query('SELECT id, user_id, author_name, title, content, word_count, likes, created_at, hidden, blocked
+      FROM hamghalam_gallery ORDER BY created_at DESC LIMIT 200')->fetchAll(),
+  ]);
+}
+
+if ($action === 'admin_story' && $method === 'POST') {
+  requireAdmin($pdo);
+  ensureGalleryTable($pdo);
+  $body = readJsonBody();
+  $id = (int)($body['id'] ?? 0);
+  $op = (string)($body['op'] ?? '');
+  if ($op === 'hide' || $op === 'show') {
+    $pdo->prepare('UPDATE hamghalam_gallery SET blocked = ? WHERE id = ?')->execute([$op === 'hide' ? 1 : 0, $id]);
+  } elseif ($op === 'delete') {
+    ensureLikesTable($pdo);
+    $pdo->prepare('DELETE FROM hamghalam_likes WHERE story_id = ?')->execute([$id]);
+    $pdo->prepare('DELETE FROM hamghalam_gallery WHERE id = ?')->execute([$id]);
+  } else {
+    respond(['ok' => false, 'error' => 'درخواست نامعتبر است.'], 400);
+  }
+  respond(['ok' => true]);
+}
+
+if ($action === 'admin_delete_user' && $method === 'POST') {
+  requireAdmin($pdo);
+  ensureResetSchema($pdo);
+  ensureGalleryTable($pdo);
+  ensureLikesTable($pdo);
+  $id = (int)(readJsonBody()['id'] ?? 0);
+  $pdo->beginTransaction();
+  $pdo->prepare('DELETE FROM hamghalam_likes WHERE user_id = ? OR story_id IN (SELECT id FROM hamghalam_gallery WHERE user_id = ?)')->execute([$id, $id]);
+  foreach (['hamghalam_gallery', 'hamghalam_rooms', 'hamghalam_resets'] as $table) {
+    $pdo->prepare("DELETE FROM {$table} WHERE user_id = ?")->execute([$id]);
+  }
+  $pdo->prepare('DELETE FROM hamghalam_users WHERE id = ?')->execute([$id]);
+  $pdo->commit();
+  respond(['ok' => true]);
+}
+
+if ($action === 'admin_password' && $method === 'POST') {
+  $name = requireAdmin($pdo);
+  $body = readJsonBody();
+  if (noteTry($pdo, 'admin-password|' . $name, 900)[1] > 8) respond(['ok' => false, 'error' => 'تلاش‌ها زیاد شد. ۱۵ دقیقه دیگر امتحان کن.'], 429);
+  if (!password_verify((string)($body['current'] ?? ''), adminHash($pdo, $name))) {
+    respond(['ok' => false, 'error' => 'رمز فعلی درست نیست.'], 403);
+  }
+  $next = (string)($body['next'] ?? '');
+  if (mb_strlen($next) < 12 || !preg_match('/[A-Z]/', $next) || !preg_match('/[a-z]/', $next)) {
+    respond(['ok' => false, 'error' => 'رمز تازه دست‌کم ۱۲ کاراکتر، با حرف بزرگ و کوچک انگلیسی باشد.'], 400);
+  }
+  $hash = password_hash($next, PASSWORD_DEFAULT);
+  $pdo->prepare('UPDATE hamghalam_admins SET password_hash = ? WHERE username = ?')->execute([$hash, $name]);
+  $_SESSION['hn_admin']['mark'] = passwordMark($hash);
+  respond(['ok' => true]);
 }
 
 respond(['ok' => false, 'error' => 'این کار انجام نشد. دوباره امتحان کن.'], 404);

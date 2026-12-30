@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>مدیریت هم‌نوشت</title>
+  <link rel="icon" href="icon.png?v=7" type="image/png">
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=45">
+  <script src="admin.js?v=1" defer></script>
+  <style>
+    .adm { max-width: 900px; margin: 0 auto; padding: 1.2rem 1rem 3rem; display: grid; gap: 1.2rem; }
+    .adm [hidden] { display: none !important; }
+    .adm-top { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }
+    .adm h1 { font-size: 1.4rem; margin: 0; }
+    .adm-narrow { max-width: 380px; width: 100%; margin: 2rem auto; }
+    .adm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.6rem; }
+    .adm-stats div { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 0.8rem; text-align: center; }
+    .adm-stats strong { display: block; font-size: 1.5rem; }
+    .adm-tabs { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .adm-row { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: space-between; align-items: center; padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
+    .adm-row small { display: block; color: var(--text-muted); overflow-wrap: anywhere; }
+    .adm-row .adm-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+    .adm-row details { flex-basis: 100%; white-space: pre-wrap; }
+    .adm input[type="search"] { width: 100%; padding: 0.6rem 0.8rem; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; }
+    .adm-msg { min-height: 1.4em; margin: 0; color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main class="adm">
+    <div class="adm-top">
+      <h1>مدیریت هم‌نوشت</h1>
+      <button type="button" id="adm-logout" class="btn btn-outline btn-sm" hidden>خروج</button>
+    </div>
+    <p class="adm-msg" id="adm-msg" role="status"></p>
+
+    <form id="adm-login" class="card stack-form adm-narrow" hidden>
+      <label class="field"><span>نام کاربری</span><input type="text" id="adm-user" required autocomplete="username" autocapitalize="none" spellcheck="false" dir="ltr"></label>
+      <label class="field"><span>رمز عبور</span><input type="password" id="adm-pass" required autocomplete="current-password" dir="ltr"></label>
+      <button type="submit" class="btn btn-primary btn-lg">ورود</button>
+    </form>
+
+    <div id="adm-panel" hidden>
+      <div class="adm-stats" id="adm-stats"></div>
+      <div class="adm-tabs" style="margin:1rem 0">
+        <button type="button" class="btn btn-primary btn-sm" data-tab="users">کاربران</button>
+        <button type="button" class="btn btn-outline btn-sm" data-tab="stories">داستان‌های گالری</button>
+        <button type="button" class="btn btn-outline btn-sm" data-tab="password">تغییر رمز</button>
+      </div>
+      <section class="card" id="tab-users"><input type="search" id="adm-search" placeholder="جست‌وجو در نام و ایمیل"><div id="adm-users"></div></section>
+      <section class="card" id="tab-stories" hidden><div id="adm-stories"></div></section>
+      <form class="card stack-form" id="tab-password" hidden>
+        <label class="field"><span>رمز فعلی</span><input type="password" id="adm-current" required autocomplete="current-password" dir="ltr"></label>
+        <label class="field"><span>رمز تازه (دست‌کم ۱۲ کاراکتر)</span><input type="password" id="adm-next" required minlength="12" autocomplete="new-password" dir="ltr"></label>
+        <button type="submit" class="btn btn-primary">ذخیرهٔ رمز تازه</button>
+      </form>
+    </div>
+  </main>
+</body>
+</html>
