@@ -197,7 +197,7 @@ function resetMailFrom(): string {
 
 function sendResetMail(string $to, string $username, string $token): bool {
   // Fixed address, never the request's Host header. The token sits after # so it stays out of server logs.
-  $base = defined('SITE_URL') ? SITE_URL : 'https://hamnevesht.ir/';
+  $base = defined('SITE_URL') ? SITE_URL : 'https://parsabanitaba.ir/hamnevesht/';
   $link = $base . '#reset=' . $token;
   // Usernames are free text: only a plain word may appear in a mail we send.
   $who = preg_match('/^[\p{L}\p{N}_-]{1,40}$/u', $username) ? $username : '';

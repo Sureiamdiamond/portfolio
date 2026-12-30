@@ -2911,7 +2911,7 @@ function openResultModal(customSubtitle) {
     const row = document.createElement("div");
     row.className = `podium-row ${idx === 0 ? "winner" : ""}`;
     row.innerHTML = `
-      <span>${medals[idx] || idx + 1} ${escapeHtml(p.avatar || "✍️")} ${escapeHtml(p.name)}${isMe ? " (شما)" : ""}</span>
+      <span>${medals[idx] || idx + 1} ${escapeHtml(p.avatar || "✍️")} ${escapeHtml(p.name)}${isMe && p.name !== "شما" ? " (شما)" : ""}</span>
       <strong>${Number(p.words) || 0} <small style="font-size:0.75rem;color:var(--text-muted)">کلمه</small></strong>
     `;
     addStoryButtons(row, p);
