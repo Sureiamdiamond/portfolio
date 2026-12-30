@@ -309,6 +309,30 @@ $("adm-logout").addEventListener("click", async (e) => {
   showLogin();
 });
 
+// "Show" beside each password field.
+function showPassword(button, show) {
+  const input = $(button.dataset.for);
+  const type = show ? "text" : "password";
+  if (input.type !== type) {
+    // A fresh element: iPhone's suggested "strong password" stays masked if only the type changes.
+    const next = input.cloneNode();
+    next.type = type;
+    next.value = input.value;
+    input.replaceWith(next);
+  }
+  button.textContent = show ? "پنهان" : "نمایش";
+  button.setAttribute("aria-pressed", String(show));
+}
+document.querySelectorAll(".pass-toggle").forEach((button) => {
+  button.addEventListener("click", () => showPassword(button, $(button.dataset.for).type === "password"));
+});
+// A form that is cleared or sent hides what was typed again.
+document.querySelectorAll("form").forEach((form) => {
+  const hide = () => setTimeout(() => form.querySelectorAll(".pass-toggle").forEach((b) => showPassword(b, false)));
+  form.addEventListener("reset", hide);
+  form.addEventListener("submit", hide);
+});
+
 function onSubmit(id, run) {
   $(id).addEventListener("submit", async (e) => {
     e.preventDefault();

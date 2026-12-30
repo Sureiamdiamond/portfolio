@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css?v=45">
   <script src="qrcode.js?v=1" defer></script>
-  <script src="admin.js?v=2" defer></script>
+  <script src="admin.js?v=3" defer></script>
   <style>
     .adm { max-width: 900px; margin: 0 auto; padding: 1.2rem 1rem 3rem; display: grid; gap: 1.2rem; }
     .adm [hidden] { display: none !important; }
@@ -73,7 +73,7 @@
 
     <form id="adm-login" class="card stack-form adm-narrow" hidden>
       <label class="field"><span>نام کاربری</span><input type="text" id="adm-user" required autocomplete="username" autocapitalize="none" spellcheck="false" dir="ltr"></label>
-      <label class="field"><span>رمز عبور</span><input type="password" id="adm-pass" required autocomplete="current-password" dir="ltr"></label>
+      <label class="field"><span>رمز عبور</span><span class="pass-wrap"><input type="password" id="adm-pass" required autocomplete="current-password" dir="ltr"><button type="button" class="pass-toggle" data-for="adm-pass" aria-pressed="false">نمایش</button></span></label>
       <label class="field" id="adm-code-field" hidden><span>کد ۶ رقمی برنامهٔ رمزساز (یا کد پشتیبان)</span><input type="text" id="adm-code" autocomplete="one-time-code" dir="ltr" maxlength="20"></label>
       <button type="submit" class="btn btn-primary btn-lg">ورود</button>
     </form>
@@ -122,7 +122,7 @@
           <h2>ورود دومرحله‌ای</h2>
           <p id="adm-2fa-state"></p>
           <form class="stack-form" id="adm-2fa-start">
-            <label class="field"><span>رمز فعلی</span><input type="password" id="adm-2fa-pass" required autocomplete="current-password" dir="ltr"></label>
+            <label class="field"><span>رمز فعلی</span><span class="pass-wrap"><input type="password" id="adm-2fa-pass" required autocomplete="current-password" dir="ltr"><button type="button" class="pass-toggle" data-for="adm-2fa-pass" aria-pressed="false">نمایش</button></span></label>
             <button type="submit" class="btn btn-primary">راه‌اندازی</button>
           </form>
           <form class="stack-form" id="adm-2fa-confirm" hidden>
@@ -137,15 +137,15 @@
             <pre id="adm-backup-codes" dir="ltr"></pre>
           </div>
           <form class="stack-form" id="adm-2fa-off" hidden>
-            <label class="field"><span>رمز فعلی</span><input type="password" id="adm-off-pass" required autocomplete="current-password" dir="ltr"></label>
+            <label class="field"><span>رمز فعلی</span><span class="pass-wrap"><input type="password" id="adm-off-pass" required autocomplete="current-password" dir="ltr"><button type="button" class="pass-toggle" data-for="adm-off-pass" aria-pressed="false">نمایش</button></span></label>
             <label class="field"><span>کد برنامه یا کد پشتیبان</span><input type="text" id="adm-off-code" required autocomplete="one-time-code" dir="ltr" maxlength="20"></label>
             <button type="submit" class="btn btn-outline">خاموش کن</button>
           </form>
         </section>
         <form class="card stack-form" id="adm-password">
           <h2>تغییر رمز مدیر</h2>
-          <label class="field"><span>رمز فعلی</span><input type="password" id="adm-current" required autocomplete="current-password" dir="ltr"></label>
-          <label class="field"><span>رمز تازه (دست‌کم ۱۲ کاراکتر)</span><input type="password" id="adm-next" required minlength="12" autocomplete="new-password" dir="ltr"></label>
+          <label class="field"><span>رمز فعلی</span><span class="pass-wrap"><input type="password" id="adm-current" required autocomplete="current-password" dir="ltr"><button type="button" class="pass-toggle" data-for="adm-current" aria-pressed="false">نمایش</button></span></label>
+          <label class="field"><span>رمز تازه (دست‌کم ۱۲ کاراکتر)</span><span class="pass-wrap"><input type="password" id="adm-next" required minlength="12" autocomplete="new-password" dir="ltr"><button type="button" class="pass-toggle" data-for="adm-next" aria-pressed="false">نمایش</button></span></label>
           <button type="submit" class="btn btn-primary">ذخیرهٔ رمز تازه</button>
         </form>
       </div>
