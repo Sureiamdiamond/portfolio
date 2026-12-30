@@ -292,6 +292,9 @@ document.getElementById("theme-toggle").addEventListener("click", () => {
 // Toast helper
 let toastTimer = null;
 function showToast(msg) {
+  // An open dialog covers the page, so the notice has to sit inside it to be seen.
+  const host = [...document.querySelectorAll("dialog[open]")].pop() || document.body;
+  if (toastEl.parentNode !== host) host.appendChild(toastEl);
   toastEl.textContent = msg;
   toastEl.hidden = false;
   clearTimeout(toastTimer);
@@ -2367,6 +2370,19 @@ function renderTimer() {
   document.getElementById("arena-timer").textContent = text;
 }
 
+// The practice writers have no real text, so each gets a sample as long as their word count.
+const DEMO_TEXTS = {
+  bot_1: "باران از سر شب بند نیامده بود و چراغ کوچه پشت پنجره می‌لرزید. نیما فنجان سرد چای را کنار زد و دوباره نامه را خواند. کسی نشانی خانهٔ قدیمی را نوشته بود و زیرش فقط یک جمله: پیش از سپیده بیا. کتش را برداشت، در را آرام بست و به خیابان خیس زد.",
+  bot_2: "ماه هنوز بالای بام‌ها بود که سارا صدای زنگ را شنید. پشت در هیچ‌کس نبود، تنها جعبه‌ای کوچک با روبان آبی روی پله مانده بود. درش را که باز کرد، کلیدی زنگ‌زده و عکسی تاشده پیدا کرد. دختر توی عکس درست شبیه خودش می‌خندید، ولی تاریخ پشت آن مال سال‌ها پیش بود."
+};
+
+function demoStory(bot) {
+  const pool = (DEMO_TEXTS[bot.id] || DEMO_TEXTS.bot_1).split(" ");
+  const words = [];
+  for (let i = 0; countWords(words.join(" ")) < bot.words && i < 20000; i++) words.push(pool[i % pool.length]);
+  return words.join(" ");
+}
+
 function startDemoOpponent() {
   clearInterval(state.demoInterval);
   const bots = state.players.filter((p) => p.id !== state.myPlayerId);
@@ -2934,6 +2950,18 @@ function openResultModal(customSubtitle) {
     chapters: myChapters,
     votes: sharedStories[state.myPlayerId]?.votes || 0
   };
+  if (state.mode === "demo") {
+    for (const bot of state.players.filter((p) => p.id !== state.myPlayerId)) {
+      sharedStories[bot.id] = {
+        id: bot.id,
+        name: bot.name,
+        avatar: bot.avatar,
+        title: state.bookTitle || state.selectedTopic,
+        chapters: bot.words ? [{ id: 1, title: "متن نمونه", content: demoStory(bot) }] : [],
+        votes: 0
+      };
+    }
+  }
   sendPeerMessage({
     type: "story_share",
     playerId: state.myPlayerId,
@@ -4139,6 +4167,7 @@ PDF، برای خواندن و چاپ|PDF, to read and print
 هنوز کسی لایک نکرده است.|No likes yet.
 متنی از این نویسنده نرسیده است.|No text has arrived from this writer.
 پیش‌نمایش|Preview
+متن نمونه|Sample text
 خروج از اتاق میزبان|Leave your room
 خروج از اتاق مسابقه|Leave the race
 با خروج از اتاق، اتصال زنده برای رقیب متوقف می‌شود. آیا مطمئنی می‌خواهی خارج شوی؟|The others lose the live connection when you leave. Leave anyway?
