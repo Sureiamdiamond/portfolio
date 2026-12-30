@@ -783,8 +783,9 @@ if ($action === 'leaderboard') {
     LEFT JOIN hamghalam_rooms r ON r.user_id = u.id
     WHERE u.blocked = 0
     GROUP BY u.id, u.name, u.avatar
-    ORDER BY total_words DESC, wins DESC
-    LIMIT 20';
+    HAVING total_words > 0 AND matches > 0
+    ORDER BY total_words DESC, wins DESC, matches DESC, u.id
+    LIMIT 10';
   $rows = $pdo->query($sql)->fetchAll();
   respond(['ok' => true, 'leaderboard' => $rows]);
 }
