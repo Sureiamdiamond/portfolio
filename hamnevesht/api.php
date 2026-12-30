@@ -100,12 +100,31 @@ function fetchUserHistory(PDO $pdo, int $userId): array {
   return $history;
 }
 
+// Columns the admin panel needs: a block flag and when the account was last used.
+function ensureUserSchema(PDO $pdo): void {
+  static $ready = false;
+  if ($ready) return;
+  ensureResetSchema($pdo);
+  if (!$pdo->query("SHOW COLUMNS FROM hamghalam_users LIKE 'blocked'")->fetch()) {
+    $pdo->exec('ALTER TABLE hamghalam_users ADD COLUMN blocked TINYINT(1) NOT NULL DEFAULT 0');
+  }
+  if (!$pdo->query("SHOW COLUMNS FROM hamghalam_users LIKE 'last_seen'")->fetch()) {
+    $pdo->exec('ALTER TABLE hamghalam_users ADD COLUMN last_seen INT UNSIGNED NOT NULL DEFAULT 0');
+  }
+  $ready = true;
+}
+
+const RULE_BLOCKED = 'این حساب مسدود شده است.';
+
 // Changing the password changes this value, which signs out every other session of the account.
 function passwordMark(string $hash): string {
   return hash('sha256', $hash);
 }
 
 function startUserSession(array $user): void {
+  global $pdo;
+  ensureUserSchema($pdo);
+  $pdo->prepare('UPDATE hamghalam_users SET last_seen = ? WHERE id = ?')->execute([time(), (int)$user['id']]);
   session_regenerate_id(true);
   $_SESSION['hamghalam_user_id'] = (int)$user['id'];
   $_SESSION['hamghalam_pw'] = passwordMark($user['password_hash']);
@@ -117,9 +136,11 @@ function currentUserId(): ?int {
   if (!isset($_SESSION['hamghalam_user_id'])) return null;
   $uid = (int)$_SESSION['hamghalam_user_id'];
   if (!$checked) {
-    $stmt = $pdo->prepare('SELECT password_hash FROM hamghalam_users WHERE id = ?');
+    ensureUserSchema($pdo);
+    $stmt = $pdo->prepare('SELECT password_hash, blocked, last_seen FROM hamghalam_users WHERE id = ?');
     $stmt->execute([$uid]);
-    $hash = $stmt->fetchColumn();
+    $row = $stmt->fetch();
+    $hash = $row && !$row['blocked'] ? $row['password_hash'] : false;
     $mark = $hash === false ? '' : passwordMark((string)$hash);
     // Sessions from before this check existed have no mark yet: adopt them.
     if ($hash === false || !hash_equals($mark, $_SESSION['hamghalam_pw'] ?? $mark)) {
@@ -127,6 +148,9 @@ function currentUserId(): ?int {
       return null;
     }
     $_SESSION['hamghalam_pw'] = $mark;
+    if (time() - (int)$row['last_seen'] > 600) {
+      $pdo->prepare('UPDATE hamghalam_users SET last_seen = ? WHERE id = ?')->execute([time(), $uid]);
+    }
     $checked = true;
   }
   return $uid;
@@ -483,6 +507,8 @@ if ($action === 'login' && $method === 'POST') {
     respond(['ok' => false, 'error' => 'نام کاربری یا رمز عبور اشتباه است.'], 401);
   }
 
+  // Said only after the right password, so it tells a stranger nothing.
+  if (!empty($user['blocked'])) respond(['ok' => false, 'error' => RULE_BLOCKED], 403);
   $uid = (int)$user['id'];
   forgetAllTries($pdo, $pair);
   forgetTry($pdo, $nameTry);
@@ -519,6 +545,7 @@ if ($action === 'request_reset' && $method === 'POST') {
   $perUser = $pdo->prepare('SELECT COUNT(*) FROM hamghalam_resets WHERE user_id = ? AND created_at > ?');
   $sent = 0;
   foreach ($find->fetchAll() as $user) {
+    if (!empty($user['blocked'])) continue;
     $to = $user['email'] !== '' ? $user['email'] : (cleanEmail($user['identifier']) ?: '');
     $perUser->execute([$user['id'], $now - 3600]);
     if ($to === '' || (int)$perUser->fetchColumn() >= RESET_MAX_PER_USER) continue;
@@ -545,8 +572,10 @@ if ($action === 'reset_password' && $method === 'POST') {
   $uid = (int)$stmt->fetchColumn();
   $get = $pdo->prepare('SELECT * FROM hamghalam_users WHERE id = ?');
   $get->execute([$uid]);
-  if (!$uid || !$get->fetch()) {
+  $found = $uid ? $get->execute([$uid]) && ($row = $get->fetch()) : false;
+  if (!$found || !empty($row['blocked'])) {
     $pdo->rollBack();
+    if ($found) respond(['ok' => false, 'error' => RULE_BLOCKED], 403);
     respond(['ok' => false, 'error' => 'این لینک منقضی شده یا قبلاً استفاده شده است. یک لینک تازه بگیر.'], 410);
   }
   $pdo->prepare('UPDATE hamghalam_users SET password_hash = ?, updated_at = ? WHERE id = ?')
@@ -732,24 +761,27 @@ if ($action === 'story_likers') {
   ensureGalleryTable($pdo);
   ensureLikesTable($pdo);
   $id = (int)(readJsonBody()['id'] ?? 0);
-  $story = $pdo->prepare('SELECT likes FROM hamghalam_gallery WHERE id = ? AND hidden = 0 AND blocked = 0');
+  ensureUserSchema($pdo);
+  $story = $pdo->prepare('SELECT likes FROM hamghalam_gallery WHERE id = ? AND hidden = 0 AND blocked = 0 AND (user_id IS NULL OR user_id NOT IN (SELECT id FROM hamghalam_users WHERE blocked = 1))');
   $story->execute([$id]);
   $likes = $story->fetchColumn();
   if ($likes === false) respond(['ok' => false, 'error' => 'این مورد پیدا نشد.'], 404);
   $stmt = $pdo->prepare('SELECT u.name, u.avatar FROM hamghalam_likes l JOIN hamghalam_users u ON u.id = l.user_id
-    WHERE l.story_id = ? ORDER BY l.created_at, l.user_id LIMIT 20');
+    WHERE l.story_id = ? AND u.blocked = 0 ORDER BY l.created_at, l.user_id LIMIT 20');
   $stmt->execute([$id]);
   $people = $stmt->fetchAll();
   respond(['ok' => true, 'people' => $people, 'others' => max(0, (int)$likes - count($people))]);
 }
 
 if ($action === 'leaderboard') {
+  ensureUserSchema($pdo);
   $sql = 'SELECT u.id, u.name, u.avatar,
       COALESCE(SUM(r.my_words), 0) AS total_words,
       COUNT(r.id) AS matches,
       COALESCE(SUM(CASE WHEN r.status IN ("won", "left_won", "past_won") THEN 1 ELSE 0 END), 0) AS wins
     FROM hamghalam_users u
     LEFT JOIN hamghalam_rooms r ON r.user_id = u.id
+    WHERE u.blocked = 0
     GROUP BY u.id, u.name, u.avatar
     ORDER BY total_words DESC, wins DESC
     LIMIT 20';
@@ -759,7 +791,8 @@ if ($action === 'leaderboard') {
 
 if ($action === 'gallery') {
   ensureGalleryTable($pdo);
-  $stmt = $pdo->query('SELECT * FROM hamghalam_gallery WHERE hidden = 0 AND blocked = 0 ORDER BY likes DESC, created_at DESC LIMIT 30');
+  ensureUserSchema($pdo);
+  $stmt = $pdo->query('SELECT * FROM hamghalam_gallery WHERE hidden = 0 AND blocked = 0 AND (user_id IS NULL OR user_id NOT IN (SELECT id FROM hamghalam_users WHERE blocked = 1)) ORDER BY likes DESC, created_at DESC LIMIT 30');
   respond(['ok' => true, 'stories' => $stmt->fetchAll()]);
 }
 
@@ -846,18 +879,41 @@ if ($action === 'like_story' && $method === 'POST') {
 // ---- Admin panel (admin.html) ----
 // Admins live only in the database (table hamghalam_admins: username, password hash). Nothing about them is in the code.
 const ADMIN_IDLE = 2 * 60 * 60;
+const TOTP_STEP = 30;
+const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
 function ensureAdminTable(PDO $pdo): void {
   $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_admins (
     username VARCHAR(60) NOT NULL PRIMARY KEY,
     password_hash VARCHAR(255) NOT NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  if (!$pdo->query("SHOW COLUMNS FROM hamghalam_admins LIKE 'totp_secret'")->fetch()) {
+    $pdo->exec("ALTER TABLE hamghalam_admins ADD COLUMN totp_secret VARCHAR(64) NOT NULL DEFAULT '',
+      ADD COLUMN totp_last INT UNSIGNED NOT NULL DEFAULT 0,
+      ADD COLUMN backup_codes VARCHAR(1000) NOT NULL DEFAULT ''");
+  }
+  $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_admin_log (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    admin VARCHAR(60) NOT NULL,
+    what VARCHAR(255) NOT NULL,
+    created_at INT UNSIGNED NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
 }
 
-function adminHash(PDO $pdo, string $username): string {
-  $get = $pdo->prepare('SELECT password_hash FROM hamghalam_admins WHERE username = ?');
+function adminRow(PDO $pdo, string $username): ?array {
+  $get = $pdo->prepare('SELECT * FROM hamghalam_admins WHERE username = ?');
   $get->execute([$username]);
-  return (string)$get->fetchColumn();
+  return $get->fetch() ?: null;
+}
+
+// Changes with the password and with two-step sign-in, which ends every other admin session.
+function adminMark(array $admin): string {
+  return passwordMark($admin['password_hash'] . '|' . $admin['totp_secret']);
+}
+
+function logAdmin(PDO $pdo, string $admin, string $what): void {
+  $pdo->prepare('INSERT INTO hamghalam_admin_log (admin, what, created_at) VALUES (?, ?, ?)')
+    ->execute([$admin, mb_substr($what, 0, 250), time()]);
 }
 
 // The signed-in admin, or nobody: idle sessions end, and so do sessions from before a password change.
@@ -865,14 +921,85 @@ function requireAdmin(PDO $pdo): string {
   ensureAdminTable($pdo);
   $admin = $_SESSION['hn_admin'] ?? null;
   if ($admin && time() - $admin['seen'] < ADMIN_IDLE) {
-    $hash = adminHash($pdo, $admin['name']);
-    if ($hash !== '' && hash_equals(passwordMark($hash), $admin['mark'])) {
+    $row = adminRow($pdo, $admin['name']);
+    if ($row && hash_equals(adminMark($row), $admin['mark'])) {
       $_SESSION['hn_admin']['seen'] = time();
       return $admin['name'];
     }
   }
   unset($_SESSION['hn_admin']);
   respond(['ok' => false, 'error' => 'دوباره وارد شو.'], 401);
+}
+
+// Time codes as authenticator apps make them (RFC 6238, SHA-1, 6 digits).
+function totpCode(string $secret, int $step): string {
+  $bits = '';
+  foreach (str_split($secret) as $c) $bits .= str_pad(decbin((int)strpos(BASE32, $c)), 5, '0', STR_PAD_LEFT);
+  $key = '';
+  foreach (str_split($bits, 8) as $byte) if (strlen($byte) === 8) $key .= chr(bindec($byte));
+  $mac = hash_hmac('sha1', pack('J', $step), $key, true);
+  $at = ord($mac[19]) & 15;
+  $n = unpack('N', substr($mac, $at, 4))[1] & 0x7fffffff;
+  return str_pad((string)($n % 1000000), 6, '0', STR_PAD_LEFT);
+}
+
+// The time step the code belongs to, allowing a phone clock that is half a minute off; null if wrong.
+function totpStep(string $secret, string $code): ?int {
+  $now = intdiv(time(), TOTP_STEP);
+  foreach ([$now - 1, $now, $now + 1] as $step) if (hash_equals(totpCode($secret, $step), $code)) return $step;
+  return null;
+}
+
+function plainCode($value): string {
+  $code = strtr((string)$value, ['۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9','٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
+  return strtolower(preg_replace('/[\s-]+/', '', $code));
+}
+
+// A code from the app works once; so does each backup code.
+function useSecondStep(PDO $pdo, array $admin, string $code): bool {
+  $name = $admin['username'];
+  if (preg_match('/^\d{6}$/', $code)) {
+    $step = totpStep($admin['totp_secret'], $code);
+    if ($step === null) return false;
+    $take = $pdo->prepare('UPDATE hamghalam_admins SET totp_last = ? WHERE username = ? AND totp_last < ?');
+    $take->execute([$step, $name, $step]);
+    return $take->rowCount() === 1;
+  }
+  $left = json_decode($admin['backup_codes'], true) ?: [];
+  $at = array_search(hash('sha256', $code), $left, true);
+  if ($at === false) return false;
+  unset($left[$at]);
+  $take = $pdo->prepare('UPDATE hamghalam_admins SET backup_codes = ? WHERE username = ? AND backup_codes = ?');
+  $take->execute([json_encode(array_values($left)), $name, $admin['backup_codes']]);
+  if ($take->rowCount() !== 1) return false;
+  logAdmin($pdo, $name, 'ورود با کد پشتیبان');
+  return true;
+}
+
+// Asked again before security settings change, with its own limit on guesses.
+function confirmAdminPassword(PDO $pdo, string $name, string $password): array {
+  [$try, $count] = noteTry($pdo, 'admin-password|' . $name, 900);
+  if ($count > 8) respond(['ok' => false, 'error' => 'تلاش‌ها زیاد شد. ۱۵ دقیقه دیگر امتحان کن.'], 429);
+  $row = adminRow($pdo, $name);
+  if (!$row || !password_verify($password, $row['password_hash'])) {
+    respond(['ok' => false, 'error' => 'رمز فعلی درست نیست.'], 403);
+  }
+  forgetTry($pdo, $try);
+  return $row;
+}
+
+function ensureAdminData(PDO $pdo): void {
+  ensureUserSchema($pdo);
+  ensureGalleryTable($pdo);
+  ensureLikesTable($pdo);
+}
+
+function adminTarget(PDO $pdo, int $id): array {
+  $get = $pdo->prepare('SELECT * FROM hamghalam_users WHERE id = ?');
+  $get->execute([$id]);
+  $user = $get->fetch();
+  if (!$user) respond(['ok' => false, 'error' => 'کاربر پیدا نشد.'], 404);
+  return $user;
 }
 
 if (strpos((string)$action, 'admin_') === 0) {
@@ -889,13 +1016,27 @@ if ($action === 'admin_login' && $method === 'POST') {
   [$pairTry, $pairCount] = noteTry($pdo, 'admin|' . clientIp(), 900);
   [$allTry, $allCount] = noteTry($pdo, 'admin-all', 3600);
   if ($pairCount > 5 || $allCount > 60) respond(['ok' => false, 'error' => 'تلاش‌ها زیاد شد. ۱۵ دقیقه دیگر امتحان کن.'], 429);
-  $hash = adminHash($pdo, $username);
-  if ($hash === '' || !password_verify((string)($body['password'] ?? ''), $hash)) {
+  $admin = adminRow($pdo, $username);
+  if (!$admin || !password_verify((string)($body['password'] ?? ''), $admin['password_hash'])) {
+    if ($admin) logAdmin($pdo, $admin['username'], 'رمز اشتباه در ورود');
     respond(['ok' => false, 'error' => 'نام کاربری یا رمز عبور اشتباه است.'], 401);
+  }
+  if ($admin['totp_secret'] !== '') {
+    $code = plainCode($body['code'] ?? '');
+    if ($code === '') {
+      forgetTry($pdo, $pairTry); forgetTry($pdo, $allTry);
+      respond(['ok' => true, 'needCode' => true]);
+    }
+    // A wrong code stays counted, so the second step can't be guessed either.
+    if (!useSecondStep($pdo, $admin, $code)) {
+      logAdmin($pdo, $admin['username'], 'کد دومرحله‌ای اشتباه');
+      respond(['ok' => false, 'error' => 'کد درست نیست.'], 401);
+    }
   }
   forgetTry($pdo, $pairTry); forgetTry($pdo, $allTry);
   session_regenerate_id(true);
-  $_SESSION['hn_admin'] = ['name' => $username, 'mark' => passwordMark($hash), 'seen' => time()];
+  $_SESSION['hn_admin'] = ['name' => $admin['username'], 'mark' => adminMark($admin), 'seen' => time()];
+  logAdmin($pdo, $admin['username'], 'ورود به پنل');
   respond(['ok' => true]);
 }
 
@@ -905,37 +1046,124 @@ if ($action === 'admin_logout' && $method === 'POST') {
 }
 
 if ($action === 'admin_data') {
-  requireAdmin($pdo);
-  ensureResetSchema($pdo);
-  ensureGalleryTable($pdo);
+  $name = requireAdmin($pdo);
+  ensureAdminData($pdo);
   $count = fn(string $sql): int => (int)$pdo->query($sql)->fetchColumn();
-  $day = (time() - 86400) * 1000;
-  $week = (time() - 7 * 86400) * 1000;
+  $now = time();
+  $since = fn(int $days): int => ($now - $days * 86400) * 1000;
+  $seen = fn(int $days): int => $count('SELECT COUNT(*) FROM hamghalam_users WHERE last_seen > ' . ($now - $days * 86400));
+  $new = fn(int $days): int => $count('SELECT COUNT(*) FROM hamghalam_users WHERE created_at > ' . $since($days));
+  // Days are counted in Tehran time (UTC+3:30).
+  $today = intdiv($now + 12600, 86400);
+  $perDay = function (string $table, string $column) use ($pdo, $today): array {
+    $days = array_fill(0, 30, 0);
+    $from = (($today - 29) * 86400 - 12600) * 1000;
+    $rows = $pdo->query("SELECT FLOOR(({$column} / 1000 + 12600) / 86400) AS d, COUNT(*) AS n FROM {$table} WHERE {$column} >= {$from} GROUP BY d");
+    foreach ($rows->fetchAll() as $r) {
+      $at = (int)$r['d'] - ($today - 29);
+      if ($at >= 0 && $at < 30) $days[$at] = (int)$r['n'];
+    }
+    return $days;
+  };
+  $admin = adminRow($pdo, $name);
   respond([
     'ok' => true,
     'stats' => [
       'users' => $count('SELECT COUNT(*) FROM hamghalam_users'),
-      'newToday' => $count("SELECT COUNT(*) FROM hamghalam_users WHERE created_at > {$day}"),
-      'newWeek' => $count("SELECT COUNT(*) FROM hamghalam_users WHERE created_at > {$week}"),
+      'newToday' => $new(1), 'newWeek' => $new(7), 'newMonth' => $new(30),
+      'activeDay' => $seen(1), 'activeWeek' => $seen(7), 'activeMonth' => $seen(30),
+      'blocked' => $count('SELECT COUNT(*) FROM hamghalam_users WHERE blocked = 1'),
+      'noEmail' => $count("SELECT COUNT(*) FROM hamghalam_users WHERE email = '' AND identifier NOT LIKE '%@%'"),
+      'racers' => $count('SELECT COUNT(DISTINCT user_id) FROM hamghalam_rooms'),
       'races' => $count('SELECT COUNT(*) FROM hamghalam_rooms'),
       'words' => $count('SELECT COALESCE(SUM(my_words), 0) FROM hamghalam_rooms'),
+      'avgWords' => $count('SELECT COALESCE(ROUND(AVG(my_words)), 0) FROM hamghalam_rooms'),
       'stories' => $count('SELECT COUNT(*) FROM hamghalam_gallery'),
+      'likes' => $count('SELECT COALESCE(SUM(likes), 0) FROM hamghalam_gallery'),
     ],
-    'users' => $pdo->query('SELECT u.id, u.name, u.avatar, u.identifier, u.email, u.created_at,
+    'signups' => $perDay('hamghalam_users', 'created_at'),
+    'racesByDay' => $perDay('hamghalam_rooms', 'updated_at'),
+    'topWriters' => $pdo->query('SELECT u.name, u.avatar, SUM(r.my_words) AS words, COUNT(*) AS races
+      FROM hamghalam_rooms r JOIN hamghalam_users u ON u.id = r.user_id
+      GROUP BY u.id, u.name, u.avatar HAVING SUM(r.my_words) > 0 ORDER BY words DESC LIMIT 10')->fetchAll(),
+    'topTopics' => $pdo->query("SELECT selected_topic AS topic, COUNT(*) AS n FROM hamghalam_rooms
+      WHERE selected_topic <> '' GROUP BY selected_topic ORDER BY n DESC LIMIT 10")->fetchAll(),
+    'users' => $pdo->query('SELECT u.id, u.name, u.avatar, u.identifier, u.email, u.created_at, u.last_seen, u.blocked,
         (SELECT COUNT(*) FROM hamghalam_rooms r WHERE r.user_id = u.id) AS races,
+        (SELECT COALESCE(SUM(r.my_words), 0) FROM hamghalam_rooms r WHERE r.user_id = u.id) AS words,
         (SELECT COUNT(*) FROM hamghalam_gallery g WHERE g.user_id = u.id) AS stories
       FROM hamghalam_users u ORDER BY u.created_at DESC LIMIT 1000')->fetchAll(),
     'stories' => $pdo->query('SELECT id, user_id, author_name, title, content, word_count, likes, created_at, hidden, blocked
       FROM hamghalam_gallery ORDER BY created_at DESC LIMIT 200')->fetchAll(),
+    'log' => $pdo->query('SELECT admin, what, created_at FROM hamghalam_admin_log ORDER BY id DESC LIMIT 100')->fetchAll(),
+    'twoStep' => $admin['totp_secret'] !== '',
+    'backupLeft' => count(json_decode($admin['backup_codes'], true) ?: []),
   ]);
 }
 
-if ($action === 'admin_story' && $method === 'POST') {
+// One account in detail. The text of private races is not sent: only their numbers.
+if ($action === 'admin_user' && $method === 'POST') {
   requireAdmin($pdo);
+  ensureAdminData($pdo);
+  $id = (int)(readJsonBody()['id'] ?? 0);
+  $user = adminTarget($pdo, $id);
+  $races = $pdo->prepare('SELECT room_code, selected_topic, my_words, word_goal, status, updated_at FROM hamghalam_rooms WHERE user_id = ? ORDER BY updated_at DESC LIMIT 20');
+  $races->execute([$id]);
+  $given = $pdo->prepare('SELECT COUNT(*) FROM hamghalam_likes WHERE user_id = ?');
+  $given->execute([$id]);
+  $got = $pdo->prepare('SELECT COALESCE(SUM(likes), 0) FROM hamghalam_gallery WHERE user_id = ?');
+  $got->execute([$id]);
+  respond([
+    'ok' => true,
+    'bio' => $user['bio'],
+    'likesGiven' => (int)$given->fetchColumn(),
+    'likesGot' => (int)$got->fetchColumn(),
+    'races' => $races->fetchAll(),
+  ]);
+}
+
+if ($action === 'admin_block' && $method === 'POST') {
+  $name = requireAdmin($pdo);
+  ensureAdminData($pdo);
+  $body = readJsonBody();
+  $user = adminTarget($pdo, (int)($body['id'] ?? 0));
+  $block = !empty($body['blocked']) ? 1 : 0;
+  $pdo->prepare('UPDATE hamghalam_users SET blocked = ? WHERE id = ?')->execute([$block, $user['id']]);
+  // Temporary passwords already sent stop working.
+  if ($block) $pdo->prepare('UPDATE hamghalam_resets SET token_hash = NULL WHERE user_id = ?')->execute([$user['id']]);
+  logAdmin($pdo, $name, ($block ? 'مسدود کرد: ' : 'رفع مسدودی: ') . $user['identifier']);
+  respond(['ok' => true]);
+}
+
+// The same temporary password the user would get from "forgot my password". The admin never sees it.
+if ($action === 'admin_send_reset' && $method === 'POST') {
+  $name = requireAdmin($pdo);
+  ensureAdminData($pdo);
+  $user = adminTarget($pdo, (int)(readJsonBody()['id'] ?? 0));
+  if (!empty($user['blocked'])) respond(['ok' => false, 'error' => 'اول مسدودی این حساب را بردار.'], 409);
+  $to = $user['email'] !== '' ? $user['email'] : (cleanEmail($user['identifier']) ?: '');
+  if ($to === '') respond(['ok' => false, 'error' => 'این حساب ایمیل ندارد.'], 409);
+  $recent = $pdo->prepare('SELECT COUNT(*) FROM hamghalam_resets WHERE user_id = ? AND created_at > ?');
+  $recent->execute([$user['id'], time() - 3600]);
+  if ((int)$recent->fetchColumn() >= RESET_MAX_PER_USER) respond(['ok' => false, 'error' => 'برای این حساب زیاد فرستاده شده. یک ساعت دیگر امتحان کن.'], 429);
+  $token = temporaryPassword();
+  $pdo->prepare('INSERT INTO hamghalam_resets (user_id, token_hash, ip_hash, created_at) VALUES (?, ?, ?, ?)')
+    ->execute([$user['id'], hash('sha256', $token), hash('sha256', 'hamnevesht|admin'), time()]);
+  if (!sendResetMail($to, $user['identifier'], $token)) respond(['ok' => false, 'error' => 'ایمیل فرستاده نشد. کمی بعد دوباره امتحان کن.'], 503);
+  logAdmin($pdo, $name, 'ایمیل تغییر رمز فرستاد: ' . $user['identifier']);
+  respond(['ok' => true]);
+}
+
+if ($action === 'admin_story' && $method === 'POST') {
+  $name = requireAdmin($pdo);
   ensureGalleryTable($pdo);
   $body = readJsonBody();
   $id = (int)($body['id'] ?? 0);
   $op = (string)($body['op'] ?? '');
+  $story = $pdo->prepare('SELECT title FROM hamghalam_gallery WHERE id = ?');
+  $story->execute([$id]);
+  $title = $story->fetchColumn();
+  if ($title === false) respond(['ok' => false, 'error' => 'این مورد پیدا نشد.'], 404);
   if ($op === 'hide' || $op === 'show') {
     $pdo->prepare('UPDATE hamghalam_gallery SET blocked = ? WHERE id = ?')->execute([$op === 'hide' ? 1 : 0, $id]);
   } elseif ($op === 'delete') {
@@ -945,21 +1173,22 @@ if ($action === 'admin_story' && $method === 'POST') {
   } else {
     respond(['ok' => false, 'error' => 'درخواست نامعتبر است.'], 400);
   }
+  logAdmin($pdo, $name, ['hide' => 'داستان را پنهان کرد: ', 'show' => 'داستان را برگرداند: ', 'delete' => 'داستان را حذف کرد: '][$op] . $title);
   respond(['ok' => true]);
 }
 
 if ($action === 'admin_delete_user' && $method === 'POST') {
-  requireAdmin($pdo);
-  ensureResetSchema($pdo);
-  ensureGalleryTable($pdo);
-  ensureLikesTable($pdo);
-  $id = (int)(readJsonBody()['id'] ?? 0);
+  $name = requireAdmin($pdo);
+  ensureAdminData($pdo);
+  $user = adminTarget($pdo, (int)(readJsonBody()['id'] ?? 0));
+  $id = (int)$user['id'];
   $pdo->beginTransaction();
   $pdo->prepare('DELETE FROM hamghalam_likes WHERE user_id = ? OR story_id IN (SELECT id FROM hamghalam_gallery WHERE user_id = ?)')->execute([$id, $id]);
   foreach (['hamghalam_gallery', 'hamghalam_rooms', 'hamghalam_resets'] as $table) {
     $pdo->prepare("DELETE FROM {$table} WHERE user_id = ?")->execute([$id]);
   }
   $pdo->prepare('DELETE FROM hamghalam_users WHERE id = ?')->execute([$id]);
+  logAdmin($pdo, $name, 'حساب را حذف کرد: ' . $user['identifier']);
   $pdo->commit();
   respond(['ok' => true]);
 }
@@ -967,17 +1196,57 @@ if ($action === 'admin_delete_user' && $method === 'POST') {
 if ($action === 'admin_password' && $method === 'POST') {
   $name = requireAdmin($pdo);
   $body = readJsonBody();
-  if (noteTry($pdo, 'admin-password|' . $name, 900)[1] > 8) respond(['ok' => false, 'error' => 'تلاش‌ها زیاد شد. ۱۵ دقیقه دیگر امتحان کن.'], 429);
-  if (!password_verify((string)($body['current'] ?? ''), adminHash($pdo, $name))) {
-    respond(['ok' => false, 'error' => 'رمز فعلی درست نیست.'], 403);
-  }
+  confirmAdminPassword($pdo, $name, (string)($body['current'] ?? ''));
   $next = (string)($body['next'] ?? '');
   if (mb_strlen($next) < 12 || !preg_match('/[A-Z]/', $next) || !preg_match('/[a-z]/', $next)) {
     respond(['ok' => false, 'error' => 'رمز تازه دست‌کم ۱۲ کاراکتر، با حرف بزرگ و کوچک انگلیسی باشد.'], 400);
   }
-  $hash = password_hash($next, PASSWORD_DEFAULT);
-  $pdo->prepare('UPDATE hamghalam_admins SET password_hash = ? WHERE username = ?')->execute([$hash, $name]);
-  $_SESSION['hn_admin']['mark'] = passwordMark($hash);
+  $pdo->prepare('UPDATE hamghalam_admins SET password_hash = ? WHERE username = ?')->execute([password_hash($next, PASSWORD_DEFAULT), $name]);
+  $_SESSION['hn_admin']['mark'] = adminMark(adminRow($pdo, $name));
+  logAdmin($pdo, $name, 'رمز مدیر عوض شد');
+  respond(['ok' => true]);
+}
+
+// Two-step sign-in: the secret is kept in the session until a first code proves the app has it.
+if ($action === 'admin_2fa_start' && $method === 'POST') {
+  $name = requireAdmin($pdo);
+  $admin = confirmAdminPassword($pdo, $name, (string)(readJsonBody()['password'] ?? ''));
+  if ($admin['totp_secret'] !== '') respond(['ok' => false, 'error' => 'ورود دومرحله‌ای روشن است.'], 409);
+  $secret = '';
+  for ($i = 0; $i < 32; $i++) $secret .= BASE32[random_int(0, 31)];
+  $_SESSION['hn_admin']['pending'] = $secret;
+  $uri = 'otpauth://totp/' . rawurlencode('Hamnevesht:' . $name) . '?secret=' . $secret . '&issuer=Hamnevesht';
+  respond(['ok' => true, 'secret' => $secret, 'uri' => $uri]);
+}
+
+if ($action === 'admin_2fa_enable' && $method === 'POST') {
+  $name = requireAdmin($pdo);
+  $secret = (string)($_SESSION['hn_admin']['pending'] ?? '');
+  if ($secret === '') respond(['ok' => false, 'error' => 'اول راه‌اندازی را شروع کن.'], 409);
+  if (noteTry($pdo, 'admin-2fa|' . $name, 900)[1] > 8) respond(['ok' => false, 'error' => 'تلاش‌ها زیاد شد. ۱۵ دقیقه دیگر امتحان کن.'], 429);
+  $step = totpStep($secret, plainCode(readJsonBody()['code'] ?? ''));
+  if ($step === null) respond(['ok' => false, 'error' => 'کد درست نیست. ساعت گوشی را هم ببین که خودکار باشد.'], 400);
+  $codes = [];
+  for ($i = 0; $i < 8; $i++) $codes[] = strtolower(temporaryPassword());
+  $pdo->prepare('UPDATE hamghalam_admins SET totp_secret = ?, totp_last = ?, backup_codes = ? WHERE username = ?')
+    ->execute([$secret, $step, json_encode(array_map(fn($c) => hash('sha256', $c), $codes)), $name]);
+  unset($_SESSION['hn_admin']['pending']);
+  $_SESSION['hn_admin']['mark'] = adminMark(adminRow($pdo, $name));
+  logAdmin($pdo, $name, 'ورود دومرحله‌ای روشن شد');
+  respond(['ok' => true, 'backupCodes' => $codes]);
+}
+
+if ($action === 'admin_2fa_disable' && $method === 'POST') {
+  $name = requireAdmin($pdo);
+  $body = readJsonBody();
+  $admin = confirmAdminPassword($pdo, $name, (string)($body['password'] ?? ''));
+  if ($admin['totp_secret'] !== '') {
+    if (noteTry($pdo, 'admin-2fa|' . $name, 900)[1] > 8) respond(['ok' => false, 'error' => 'تلاش‌ها زیاد شد. ۱۵ دقیقه دیگر امتحان کن.'], 429);
+    if (!useSecondStep($pdo, $admin, plainCode($body['code'] ?? ''))) respond(['ok' => false, 'error' => 'کد درست نیست.'], 403);
+    $pdo->prepare("UPDATE hamghalam_admins SET totp_secret = '', totp_last = 0, backup_codes = '' WHERE username = ?")->execute([$name]);
+    $_SESSION['hn_admin']['mark'] = adminMark(adminRow($pdo, $name));
+    logAdmin($pdo, $name, 'ورود دومرحله‌ای خاموش شد');
+  }
   respond(['ok' => true]);
 }
 

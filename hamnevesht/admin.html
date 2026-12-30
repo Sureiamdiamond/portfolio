@@ -8,14 +8,15 @@
   <link rel="icon" href="icon.png?v=7" type="image/png">
   <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css?v=45">
-  <script src="admin.js?v=1" defer></script>
+  <script src="qrcode.js?v=1" defer></script>
+  <script src="admin.js?v=2" defer></script>
   <style>
     .adm { max-width: 900px; margin: 0 auto; padding: 1.2rem 1rem 3rem; display: grid; gap: 1.2rem; }
     .adm [hidden] { display: none !important; }
     .adm-top { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }
     .adm h1 { font-size: 1.4rem; margin: 0; }
     .adm-narrow { max-width: 380px; width: 100%; margin: 2rem auto; }
-    .adm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.6rem; }
+    .adm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 0.6rem; }
     .adm-stats div { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 0.8rem; text-align: center; }
     .adm-stats strong { display: block; font-size: 1.5rem; }
     .adm-tabs { display: flex; gap: 0.5rem; flex-wrap: wrap; }
@@ -23,7 +24,31 @@
     .adm-row small { display: block; color: var(--text-muted); overflow-wrap: anywhere; }
     .adm-row .adm-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
     .adm-row details { flex-basis: 100%; white-space: pre-wrap; }
-    .adm input[type="search"] { width: 100%; padding: 0.6rem 0.8rem; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; }
+    .adm input[type="search"], .adm select { padding: 0.6rem 0.8rem; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; }
+    .adm input[type="search"] { flex: 1 1 200px; }
+    .adm-head { display: flex; gap: 0.5rem; align-items: center; }
+    .adm h2 { font-size: 1.05rem; margin: 0 0 0.6rem; }
+    .adm #tab-overview, .adm #tab-security { display: grid; gap: 1rem; margin-top: 1rem; }
+    .adm > #adm-panel > section { margin-top: 1rem; }
+    .adm-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .adm-count { color: var(--text-muted); margin: 0.5rem 0 0; }
+    .adm-row .adm-detail { flex-basis: 100%; font-size: 0.9rem; }
+    .adm-tag { color: var(--accent); font-weight: 700; }
+    .adm-plot { direction: ltr; display: flex; align-items: flex-end; gap: 2px; height: 110px; border-bottom: 1px solid var(--border); }
+    .adm-plot button { flex: 1; height: 100%; display: flex; align-items: flex-end; padding: 0; border: 0; background: none; cursor: pointer; }
+    .adm-plot i { display: block; width: 100%; background: var(--brand-blue); border-radius: 4px 4px 0 0; }
+    .adm-plot button:hover i, .adm-plot button:focus-visible i { background: var(--accent); }
+    .adm-axis { direction: ltr; display: flex; justify-content: space-between; color: var(--text-muted); font-size: 0.8rem; }
+    .adm-chart p { margin: 0.4rem 0 0; }
+    .adm table { border-collapse: collapse; }
+    .adm td { padding: 0.15rem 0.8rem; border-bottom: 1px solid var(--border); }
+    .adm #adm-qr { background: #fff; border-radius: 10px; align-self: center; }
+    .adm code, .adm pre { overflow-wrap: anywhere; white-space: pre-wrap; user-select: all; }
+    /* The calligraphy sits behind the page. It is a mask, so each theme gives it its own color. */
+    :root { --callig: #efefef; }
+    [data-theme="dark"] { --bg: #000000; --callig: #262626; }
+    body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--callig);
+      -webkit-mask: url(callig.png?v=1) center / cover no-repeat; mask: url(callig.png?v=1) center / cover no-repeat; }
     .adm-msg { min-height: 1.4em; margin: 0; color: var(--accent); }
   </style>
 </head>
@@ -31,30 +56,99 @@
   <main class="adm">
     <div class="adm-top">
       <h1>مدیریت هم‌نوشت</h1>
-      <button type="button" id="adm-logout" class="btn btn-outline btn-sm" hidden>خروج</button>
+      <div class="adm-head">
+        <button type="button" id="adm-theme" class="icon-btn" aria-label="تغییر تم روشن و تاریک" title="تغییر تم">
+          <svg class="icon-sun" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+          <svg class="icon-moon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <button type="button" id="adm-logout" class="btn btn-outline btn-sm" hidden>خروج</button>
+      </div>
     </div>
     <p class="adm-msg" id="adm-msg" role="status"></p>
 
     <form id="adm-login" class="card stack-form adm-narrow" hidden>
       <label class="field"><span>نام کاربری</span><input type="text" id="adm-user" required autocomplete="username" autocapitalize="none" spellcheck="false" dir="ltr"></label>
       <label class="field"><span>رمز عبور</span><input type="password" id="adm-pass" required autocomplete="current-password" dir="ltr"></label>
+      <label class="field" id="adm-code-field" hidden><span>کد ۶ رقمی برنامهٔ رمزساز (یا کد پشتیبان)</span><input type="text" id="adm-code" autocomplete="one-time-code" dir="ltr" maxlength="20"></label>
       <button type="submit" class="btn btn-primary btn-lg">ورود</button>
     </form>
 
     <div id="adm-panel" hidden>
-      <div class="adm-stats" id="adm-stats"></div>
-      <div class="adm-tabs" style="margin:1rem 0">
-        <button type="button" class="btn btn-primary btn-sm" data-tab="users">کاربران</button>
-        <button type="button" class="btn btn-outline btn-sm" data-tab="stories">داستان‌های گالری</button>
-        <button type="button" class="btn btn-outline btn-sm" data-tab="password">تغییر رمز</button>
+      <div class="adm-tabs">
+        <button type="button" class="btn btn-primary btn-sm" data-tab="overview">آمار</button>
+        <button type="button" class="btn btn-outline btn-sm" data-tab="users">کاربران</button>
+        <button type="button" class="btn btn-outline btn-sm" data-tab="stories">داستان‌ها</button>
+        <button type="button" class="btn btn-outline btn-sm" data-tab="log">گزارش کارها</button>
+        <button type="button" class="btn btn-outline btn-sm" data-tab="security">امنیت</button>
       </div>
-      <section class="card" id="tab-users"><input type="search" id="adm-search" placeholder="جست‌وجو در نام و ایمیل"><div id="adm-users"></div></section>
+
+      <div id="tab-overview">
+        <div class="adm-stats" id="adm-stats"></div>
+        <section class="card adm-chart" id="chart-signups"><h2>عضو تازه در ۳۰ روز</h2></section>
+        <section class="card adm-chart" id="chart-races"><h2>مسابقه‌های ۳۰ روز (بر اساس آخرین نوشتن)</h2></section>
+        <section class="card"><h2>پرکارترین نویسنده‌ها</h2><ol id="adm-writers"></ol></section>
+        <section class="card"><h2>موضوع‌های پرتکرار</h2><ol id="adm-topics"></ol></section>
+      </div>
+
+      <section class="card" id="tab-users" hidden>
+        <div class="adm-filters">
+          <input type="search" id="adm-search" placeholder="جست‌وجو در نام و ایمیل">
+          <select id="adm-filter" aria-label="نمایش">
+            <option value="all">همه</option>
+            <option value="blocked">مسدودها</option>
+            <option value="noEmail">بدون ایمیل</option>
+          </select>
+          <select id="adm-sort" aria-label="ترتیب">
+            <option value="created_at">تازه‌ترین عضو</option>
+            <option value="last_seen">آخرین بازدید</option>
+            <option value="words">بیشترین کلمه</option>
+          </select>
+          <button type="button" class="btn btn-outline btn-sm" id="adm-csv">خروجی CSV</button>
+        </div>
+        <p class="adm-count" id="adm-count"></p>
+        <div id="adm-users"></div>
+      </section>
+
       <section class="card" id="tab-stories" hidden><div id="adm-stories"></div></section>
-      <form class="card stack-form" id="tab-password" hidden>
-        <label class="field"><span>رمز فعلی</span><input type="password" id="adm-current" required autocomplete="current-password" dir="ltr"></label>
-        <label class="field"><span>رمز تازه (دست‌کم ۱۲ کاراکتر)</span><input type="password" id="adm-next" required minlength="12" autocomplete="new-password" dir="ltr"></label>
-        <button type="submit" class="btn btn-primary">ذخیرهٔ رمز تازه</button>
-      </form>
+      <section class="card" id="tab-log" hidden><div id="adm-log"></div></section>
+
+      <div id="tab-security" hidden>
+        <section class="card">
+          <h2>ورود دومرحله‌ای</h2>
+          <p id="adm-2fa-state"></p>
+          <form class="stack-form" id="adm-2fa-start">
+            <label class="field"><span>رمز فعلی</span><input type="password" id="adm-2fa-pass" required autocomplete="current-password" dir="ltr"></label>
+            <button type="submit" class="btn btn-primary">راه‌اندازی</button>
+          </form>
+          <form class="stack-form" id="adm-2fa-confirm" hidden>
+            <p>برنامه‌ای مثل Google Authenticator را باز کن، این تصویر را اسکن کن و کدی که نشان می‌دهد بنویس.</p>
+            <img id="adm-qr" alt="کد QR ورود دومرحله‌ای" width="200" height="200">
+            <p>اگر اسکن نشد، این کلید را دستی وارد کن: <code id="adm-secret" dir="ltr"></code></p>
+            <label class="field"><span>کد ۶ رقمی</span><input type="text" id="adm-2fa-code" required inputmode="numeric" autocomplete="one-time-code" dir="ltr" maxlength="8"></label>
+            <button type="submit" class="btn btn-primary">روشن کن</button>
+          </form>
+          <div id="adm-backup" hidden>
+            <p><strong>این کدهای پشتیبان را همین حالا جایی امن نگه دار.</strong> دیگر نشان داده نمی‌شوند. هرکدام یک بار، وقتی گوشی در دسترس نیست، به جای کد ۶ رقمی کار می‌کند.</p>
+            <pre id="adm-backup-codes" dir="ltr"></pre>
+          </div>
+          <form class="stack-form" id="adm-2fa-off" hidden>
+            <label class="field"><span>رمز فعلی</span><input type="password" id="adm-off-pass" required autocomplete="current-password" dir="ltr"></label>
+            <label class="field"><span>کد برنامه یا کد پشتیبان</span><input type="text" id="adm-off-code" required autocomplete="one-time-code" dir="ltr" maxlength="20"></label>
+            <button type="submit" class="btn btn-outline">خاموش کن</button>
+          </form>
+        </section>
+        <form class="card stack-form" id="adm-password">
+          <h2>تغییر رمز مدیر</h2>
+          <label class="field"><span>رمز فعلی</span><input type="password" id="adm-current" required autocomplete="current-password" dir="ltr"></label>
+          <label class="field"><span>رمز تازه (دست‌کم ۱۲ کاراکتر)</span><input type="password" id="adm-next" required minlength="12" autocomplete="new-password" dir="ltr"></label>
+          <button type="submit" class="btn btn-primary">ذخیرهٔ رمز تازه</button>
+        </form>
+      </div>
     </div>
   </main>
 </body>

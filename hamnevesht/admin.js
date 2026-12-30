@@ -2,7 +2,13 @@
 const $ = (id) => document.getElementById(id);
 let data = null;
 
+// The same choice as on the site itself.
 document.documentElement.setAttribute("data-theme", localStorage.getItem("hamketab_theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+$("adm-theme").addEventListener("click", () => {
+  const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  localStorage.setItem("hamketab_theme", next);
+});
 
 async function api(action, body, button) {
   button?.classList.add("is-loading");
@@ -19,11 +25,21 @@ async function api(action, body, button) {
   }
 }
 
-const say = (text) => { $("adm-msg").textContent = text; };
+const say = (text) => {
+  $("adm-msg").textContent = text;
+  if (text) $("adm-msg").scrollIntoView({ block: "nearest" });
+};
 const fa = (n) => Number(n || 0).toLocaleString("fa-IR");
 const date = (ms) => new Date(Number(ms)).toLocaleDateString("fa-IR");
 
+const ago = (sec) => (Number(sec) ? new Date(Number(sec) * 1000).toLocaleString("fa-IR", { dateStyle: "short", timeStyle: "short" }) : "ثبت نشده");
+const STATUS = { active: "نیمه‌کاره", won: "برنده", left_won: "برنده", past_won: "برنده", left: "ترک کرده", past: "تمام‌شده", closed: "بسته‌شده", lost: "بازنده", tie: "مساوی" };
+const emailOf = (u) => u.email || (u.identifier.includes("@") ? u.identifier : "");
+
 function showLogin() {
+  $("adm-code-field").hidden = true;
+  $("adm-backup").hidden = true;
+  $("adm-backup-codes").textContent = "";
   $("adm-login").hidden = false;
   $("adm-panel").hidden = true;
   $("adm-logout").hidden = true;
@@ -74,22 +90,145 @@ function row(title, detail, actions) {
   return r;
 }
 
-function renderUsers() {
+function shownUsers() {
   const q = $("adm-search").value.trim().toLowerCase();
+  const filter = $("adm-filter").value;
+  const by = $("adm-sort").value;
+  return data.users
+    .filter((u) => !q || `${u.name} ${u.identifier} ${u.email}`.toLowerCase().includes(q))
+    .filter((u) => filter === "all" || (filter === "blocked" ? Number(u.blocked) : !emailOf(u)))
+    .sort((a, b) => Number(b[by]) - Number(a[by]));
+}
+
+async function showDetail(u, box, btn) {
+  if (!box.hidden) {
+    box.hidden = true;
+    return;
+  }
+  try {
+    const d = await api("admin_user", { id: Number(u.id) }, btn);
+    box.replaceChildren(
+      el("p", `معرفی: ${d.bio || "ندارد"}`),
+      el("p", `لایک داده: ${fa(d.likesGiven)} · لایک گرفته: ${fa(d.likesGot)}`)
+    );
+    for (const r of d.races) {
+      box.append(el("p", `${date(r.updated_at)} · ${r.selected_topic || "بدون موضوع"} · ${fa(r.my_words)} از ${fa(r.word_goal)} کلمه · ${STATUS[r.status] || r.status}`));
+    }
+    if (!d.races.length) box.append(el("p", "مسابقهٔ ذخیره‌شده‌ای ندارد."));
+    box.hidden = false;
+  } catch (err) {
+    say(err.message);
+  }
+}
+
+function renderUsers() {
   const list = $("adm-users");
   list.replaceChildren();
-  for (const u of data.users) {
-    if (q && !`${u.name} ${u.identifier} ${u.email}`.toLowerCase().includes(q)) continue;
-    const mail = u.email && u.email !== u.identifier ? ` · ${u.email}` : "";
-    list.append(row(`${u.avatar} ${u.name}`, `${u.identifier}${mail} · عضویت ${date(u.created_at)} · ${fa(u.races)} مسابقه · ${fa(u.stories)} داستان`, [
-      button("حذف", (b) => {
-        if (confirm(`حساب «${u.name}» (${u.identifier}) با همهٔ مسابقه‌ها و داستان‌هایش برای همیشه حذف شود؟ برگشت ندارد.`)) {
-          change("admin_delete_user", { id: Number(u.id) }, b, "حساب حذف شد.");
-        }
-      })
-    ]));
+  const users = shownUsers();
+  $("adm-count").textContent = `${fa(users.length)} کاربر`;
+  for (const u of users) {
+    const email = emailOf(u);
+    const blocked = Number(u.blocked) === 1;
+    const box = el("div", undefined, "adm-detail");
+    box.hidden = true;
+    const actions = [button("جزئیات", (b) => showDetail(u, box, b))];
+    if (email && !blocked) {
+      actions.push(button("ایمیل تغییر رمز", (b) => {
+        if (confirm(`رمز موقت به ${email} فرستاده شود؟`)) change("admin_send_reset", { id: Number(u.id) }, b, "ایمیل تغییر رمز فرستاده شد.");
+      }));
+    }
+    actions.push(button(blocked ? "رفع مسدودی" : "مسدودکردن", (b) => {
+      if (blocked || confirm(`«${u.name}» مسدود شود؟ از حسابش بیرون می‌رود، نمی‌تواند وارد شود و داستان‌هایش در گالری دیده نمی‌شود. بعداً می‌توانی برگردانی.`)) {
+        change("admin_block", { id: Number(u.id), blocked: !blocked }, b, blocked ? "مسدودی برداشته شد." : "مسدود شد.");
+      }
+    }), button("حذف", (b) => {
+      if (confirm(`حساب «${u.name}» (${u.identifier}) با همهٔ مسابقه‌ها و داستان‌هایش برای همیشه حذف شود؟ برگشت ندارد.`)) {
+        change("admin_delete_user", { id: Number(u.id) }, b, "حساب حذف شد.");
+      }
+    }));
+    const login = u.identifier.includes("@") ? "" : `نام کاربری ${u.identifier} · `;
+    const r = row(`${u.avatar} ${u.name}`, `${login}${email || "ایمیل ندارد"} · عضویت ${date(u.created_at)} · آخرین بازدید ${ago(u.last_seen)} · ${fa(u.races)} مسابقه · ${fa(u.words)} کلمه · ${fa(u.stories)} داستان`, actions);
+    if (blocked) r.firstChild.append(el("small", "مسدود", "adm-tag"));
+    r.append(box);
+    list.append(r);
   }
-  if (!list.children.length) list.append(el("p", "کاربری پیدا نشد."));
+  if (!users.length) list.append(el("p", "کاربری پیدا نشد."));
+}
+
+function downloadCsv() {
+  // A cell that starts like a formula would run in a spreadsheet, so it gets a quote in front.
+  const cell = (v) => {
+    let text = String(v ?? "");
+    if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    return `"${text.replaceAll('"', '""')}"`;
+  };
+  const day = (ms) => (Number(ms) ? new Date(Number(ms)).toISOString().slice(0, 10) : "");
+  const rows = [["name", "username", "email", "joined", "last_seen", "races", "words", "stories", "blocked"]];
+  for (const u of shownUsers()) {
+    rows.push([u.name, u.identifier, emailOf(u), day(u.created_at), day(u.last_seen * 1000), u.races, u.words, u.stories, Number(u.blocked) ? "yes" : "no"]);
+  }
+  const link = el("a");
+  link.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
+  link.download = "hamnevesht-users.csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+// One series per chart, so the heading names it and there is no legend.
+function chart(id, counts) {
+  const box = $(id);
+  box.replaceChildren(box.querySelector("h2"));
+  const day = (i) => new Date(Date.now() - (29 - i) * 86400000).toLocaleDateString("fa-IR", { month: "short", day: "numeric", timeZone: "Asia/Tehran" });
+  const max = Math.max(1, ...counts);
+  const total = counts.reduce((a, b) => a + b, 0);
+  const note = el("p", `جمع ۳۰ روز: ${fa(total)} · بیشترین در یک روز: ${fa(Math.max(...counts))}`);
+  const plot = el("div", undefined, "adm-plot");
+  counts.forEach((n, i) => {
+    const column = el("button");
+    column.type = "button";
+    column.title = `${day(i)}: ${fa(n)}`;
+    column.setAttribute("aria-label", column.title);
+    const bar = el("i");
+    bar.style.height = n ? `${Math.max(4, (n / max) * 100)}%` : "0";
+    column.append(bar);
+    for (const event of ["click", "pointerenter", "focus"]) column.addEventListener(event, () => { note.textContent = column.title; });
+    plot.append(column);
+  });
+  const axis = el("div", undefined, "adm-axis");
+  axis.append(el("span", day(0)), el("span", "امروز"));
+  const table = el("table");
+  counts.forEach((n, i) => {
+    if (!n) return;
+    const tr = el("tr");
+    tr.append(el("td", day(i)), el("td", fa(n)));
+    table.append(tr);
+  });
+  const details = el("details");
+  details.append(el("summary", "جدول"), table);
+  box.append(plot, axis, note, details);
+}
+
+function ranking(id, lines) {
+  $(id).replaceChildren(...(lines.length ? lines : ["هنوز چیزی نیست."]).map((text) => {
+    const item = el("li", text);
+    item.dir = "auto";
+    return item;
+  }));
+}
+
+function renderLog() {
+  const list = $("adm-log");
+  list.replaceChildren(...data.log.map((line) => row(line.what, `${line.admin} · ${ago(line.created_at)}`, [])));
+  if (!data.log.length) list.append(el("p", "هنوز چیزی ثبت نشده."));
+}
+
+function renderSecurity() {
+  $("adm-2fa-state").textContent = data.twoStep
+    ? `روشن است. ${fa(data.backupLeft)} کد پشتیبان باقی مانده.`
+    : "خاموش است. با روشن‌کردنش، برای ورود علاوه بر رمز یک کد از گوشی‌ات هم لازم می‌شود.";
+  $("adm-2fa-start").hidden = data.twoStep;
+  $("adm-2fa-off").hidden = !data.twoStep;
+  if (data.twoStep) $("adm-2fa-confirm").hidden = true;
 }
 
 function renderStories() {
@@ -116,10 +255,20 @@ function renderStories() {
 
 function render() {
   const s = data.stats;
-  $("adm-stats").replaceChildren(...[["کاربر", s.users], ["عضو تازه، ۲۴ ساعت", s.newToday], ["عضو تازه، ۷ روز", s.newWeek], ["مسابقهٔ ذخیره‌شده", s.races], ["کلمهٔ نوشته‌شده", s.words], ["داستان گالری", s.stories]]
-    .map(([label, n]) => { const box = el("div"); box.append(el("strong", fa(n)), el("span", label)); return box; }));
+  $("adm-stats").replaceChildren(...[
+    ["کاربر", s.users], ["عضو تازه، ۲۴ ساعت", s.newToday], ["عضو تازه، ۷ روز", s.newWeek], ["عضو تازه، ۳۰ روز", s.newMonth],
+    ["فعال، ۲۴ ساعت", s.activeDay], ["فعال، ۷ روز", s.activeWeek], ["فعال، ۳۰ روز", s.activeMonth], ["مسابقه داده‌اند", s.racers],
+    ["مسابقهٔ ذخیره‌شده", s.races], ["کلمهٔ نوشته‌شده", s.words], ["میانگین کلمه در مسابقه", s.avgWords], ["داستان گالری", s.stories],
+    ["لایک", s.likes], ["مسدود", s.blocked], ["بدون ایمیل", s.noEmail]
+  ].map(([label, n]) => { const box = el("div"); box.append(el("strong", fa(n)), el("span", label)); return box; }));
+  chart("chart-signups", data.signups);
+  chart("chart-races", data.racesByDay);
+  ranking("adm-writers", data.topWriters.map((w) => `${w.avatar} ${w.name}: ${fa(w.words)} کلمه در ${fa(w.races)} مسابقه`));
+  ranking("adm-topics", data.topTopics.map((t) => `${t.topic}: ${fa(t.n)} بار`));
   renderUsers();
   renderStories();
+  renderLog();
+  renderSecurity();
 }
 
 document.querySelectorAll("[data-tab]").forEach((tab) => tab.addEventListener("click", () => {
@@ -131,13 +280,22 @@ document.querySelectorAll("[data-tab]").forEach((tab) => tab.addEventListener("c
 }));
 
 $("adm-search").addEventListener("input", renderUsers);
+$("adm-filter").addEventListener("change", renderUsers);
+$("adm-sort").addEventListener("change", renderUsers);
+$("adm-csv").addEventListener("click", downloadCsv);
 
 $("adm-login").addEventListener("submit", async (e) => {
   e.preventDefault();
   say("");
   try {
-    await api("admin_login", { username: $("adm-user").value.trim(), password: $("adm-pass").value }, e.submitter);
+    const out = await api("admin_login", { username: $("adm-user").value.trim(), password: $("adm-pass").value, code: $("adm-code").value }, e.submitter);
+    if (out.needCode) {
+      $("adm-code-field").hidden = false;
+      $("adm-code").focus();
+      return;
+    }
     $("adm-login").reset();
+    $("adm-code-field").hidden = true;
     await load();
   } catch (err) {
     say(err.message);
@@ -151,15 +309,54 @@ $("adm-logout").addEventListener("click", async (e) => {
   showLogin();
 });
 
-$("tab-password").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  try {
-    await api("admin_password", { current: $("adm-current").value, next: $("adm-next").value }, e.submitter);
-    e.target.reset();
-    say("رمز عوض شد.");
-  } catch (err) {
-    say(err.message);
-  }
+function onSubmit(id, run) {
+  $(id).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    say("");
+    try {
+      await run(e.submitter, e.target);
+    } catch (err) {
+      say(err.message);
+    }
+  });
+}
+
+onSubmit("adm-password", async (btn, form) => {
+  await api("admin_password", { current: $("adm-current").value, next: $("adm-next").value }, btn);
+  form.reset();
+  say("رمز عوض شد.");
+});
+
+onSubmit("adm-2fa-start", async (btn, form) => {
+  const out = await api("admin_2fa_start", { password: $("adm-2fa-pass").value }, btn);
+  form.reset();
+  form.hidden = true;
+  const qr = qrcode(0, "M");
+  qr.addData(out.uri);
+  qr.make();
+  $("adm-qr").src = qr.createDataURL(5, 16);
+  $("adm-secret").textContent = out.secret;
+  $("adm-2fa-confirm").hidden = false;
+});
+
+onSubmit("adm-2fa-confirm", async (btn, form) => {
+  const out = await api("admin_2fa_enable", { code: $("adm-2fa-code").value }, btn);
+  form.reset();
+  form.hidden = true;
+  $("adm-qr").removeAttribute("src");
+  $("adm-secret").textContent = "";
+  $("adm-backup-codes").textContent = out.backupCodes.join("\n");
+  $("adm-backup").hidden = false;
+  await load();
+  say("ورود دومرحله‌ای روشن شد.");
+});
+
+onSubmit("adm-2fa-off", async (btn, form) => {
+  await api("admin_2fa_disable", { password: $("adm-off-pass").value, code: $("adm-off-code").value }, btn);
+  form.reset();
+  $("adm-backup").hidden = true;
+  await load();
+  say("ورود دومرحله‌ای خاموش شد.");
 });
 
 load().catch((err) => { showLogin(); if (err.message !== "دوباره وارد شو.") say(err.message); });
