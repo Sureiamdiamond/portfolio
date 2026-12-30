@@ -1861,3 +1861,12 @@ body.focus-mode .site-credit { display: none; }
 /* Five-word taste of each story after a race */
 .showcase-preview { margin: 0.5rem 0 0; }
 .showcase-item:has(details[open]) .showcase-preview { display: none; }
+
+/* Each writer's text from the ranking */
+.podium-row { flex-wrap: wrap; row-gap: 0.55rem; }
+.podium-actions { display: flex; gap: 0.5rem; flex-basis: 100%; }
+.podium-story { flex-basis: 100%; margin: 0; max-height: 40vh; overflow-y: auto; white-space: pre-wrap; text-align: start; line-height: 1.9; }
+.podium-story[hidden] { display: none; }
+/* The result window scrolls as one page instead of holding a small scrolling box */
+#result-modal { max-height: 92dvh; overflow-y: auto; }
+#result-modal .story-showcase-wrap { max-height: none; overflow: visible; }

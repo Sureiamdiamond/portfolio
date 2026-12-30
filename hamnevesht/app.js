@@ -2898,6 +2898,7 @@ function openResultModal(customSubtitle) {
       <span>${medals[idx] || idx + 1} ${escapeHtml(p.avatar || "✍️")} ${escapeHtml(p.name)}${isMe ? " (شما)" : ""}</span>
       <strong>${Number(p.words) || 0} <small style="font-size:0.75rem;color:var(--text-muted)">کلمه</small></strong>
     `;
+    addStoryButtons(row, p);
     podiumEl.appendChild(row);
   });
 
@@ -3581,6 +3582,48 @@ editorEl.addEventListener("keydown", (e) => {
 // 4. Story Showcase & Creativity Voting
 const openStories = new Set();
 
+// "Preview" and "download" beside each writer in the ranking. The text is looked up on tap,
+// because the others' stories arrive a moment after the result opens.
+function addStoryButtons(row, player) {
+  const actions = document.createElement("div");
+  actions.className = "podium-actions";
+  const text = document.createElement("p");
+  text.className = "podium-story";
+  text.dir = "auto";
+  text.hidden = true;
+  const story = () => {
+    const s = sharedStories[player.id];
+    const written = (s?.chapters || []).filter((c) => (c.content || "").trim());
+    if (!written.length) showToast("متنی از این نویسنده نرسیده است.");
+    return written.length ? { ...s, written } : null;
+  };
+  const button = (label, onClick) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn btn-outline btn-sm";
+    b.textContent = label;
+    b.addEventListener("click", onClick);
+    actions.appendChild(b);
+    return b;
+  };
+  const show = button("پیش‌نمایش", () => {
+    if (text.hidden) {
+      const s = story();
+      if (!s) return;
+      text.textContent = s.written.map((c) => `${c.title}\n${c.content.trim()}`).join("\n\n");
+    }
+    text.hidden = !text.hidden;
+    show.textContent = text.hidden ? "پیش‌نمایش" : "بستن";
+    show.setAttribute("aria-expanded", String(!text.hidden));
+  });
+  show.setAttribute("aria-expanded", "false");
+  button("دانلود", () => {
+    const s = story();
+    if (s) downloadBookSnapshot({ bookTitle: s.title, selectedTopic: state.selectedTopic, myName: s.name, chapters: s.chapters });
+  });
+  row.append(actions, text);
+}
+
 function clearStories() {
   Object.keys(sharedStories).forEach((k) => delete sharedStories[k]);
   myVotes.clear();
@@ -4094,6 +4137,8 @@ PDF، برای خواندن و چاپ|PDF, to read and print
 بستن|Close
 برای دیدن لایک‌کننده‌ها نگه دار|Press and hold to see who liked it
 هنوز کسی لایک نکرده است.|No likes yet.
+متنی از این نویسنده نرسیده است.|No text has arrived from this writer.
+پیش‌نمایش|Preview
 خروج از اتاق میزبان|Leave your room
 خروج از اتاق مسابقه|Leave the race
 با خروج از اتاق، اتصال زنده برای رقیب متوقف می‌شود. آیا مطمئنی می‌خواهی خارج شوی؟|The others lose the live connection when you leave. Leave anyway?
