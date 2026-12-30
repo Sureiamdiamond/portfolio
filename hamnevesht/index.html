@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="styles.css?v=43">
   <script src="peerjs.min.js?v=1.5.4" defer></script>
   <script src="book-pdf.js?v=1" defer></script>
-  <script src="app.js?v=43" defer></script>
+  <script src="app.js?v=44" defer></script>
 </head>
 <body data-view="lobby" data-auth="guest">
   <header class="site-header">
@@ -426,6 +426,15 @@
                 <span data-i18n="lbl_email_profile">ایمیل برای بازیابی رمز</span>
                 <input type="email" id="profile-email-input" placeholder="name@example.com" maxlength="190" autocomplete="email" dir="ltr">
               </label>
+              <label class="field" id="profile-email-password-field" hidden>
+                <span>رمز فعلی (برای تغییر ایمیل)</span>
+                <input type="password" id="profile-email-password" autocomplete="current-password" dir="ltr">
+              </label>
+              <label class="field" id="profile-email-code-field" hidden>
+                <span>کد ۶ رقمی</span>
+                <input type="text" id="profile-email-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr">
+                <small class="field-hint">کد به ایمیل تازه فرستاده شد. بعد از نوشتن آن، دوباره ذخیره را بزن.</small>
+              </label>
               <button type="submit" class="btn btn-primary">ذخیره تغییرات پروفایل</button>
               <button type="button" id="profile-logout-btn" class="btn btn-outline">خروج از حساب کاربری</button>
             </form>
@@ -641,24 +650,23 @@
           <input type="text" id="signup-name" placeholder="نام مورد نظر خود را وارد کنید" required maxlength="24">
         </label>
         <label class="field">
-          <span>نام کاربری یا ایمیل</span>
-          <input type="text" id="signup-identifier" placeholder="نام کاربری یا ایمیل خود را وارد کنید" required autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="120" aria-describedby="user-rule" dir="ltr">
-          <small id="user-rule" class="field-hint" data-i18n="username_hint">نام کاربری فقط انگلیسی (حروف، عدد، . _ -) یا ایمیل</small>
+          <span>ایمیل</span>
+          <input type="email" id="signup-identifier" placeholder="name@example.com" required autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="120" dir="ltr">
         </label>
         <label class="field">
           <span>رمز عبور</span>
           <span class="pass-wrap"><input type="password" id="signup-password" placeholder="رمز عبور خود را وارد کنید" aria-describedby="pass-rule" required minlength="8" autocomplete="new-password" dir="ltr"><button type="button" class="pass-toggle" data-for="signup-password" aria-pressed="false">نمایش</button></span>
           <small id="pass-rule" class="field-hint" data-i18n="ph_signup_pass">حداقل ۸ کاراکتر، یک حرف بزرگ و یک حرف کوچک انگلیسی</small>
         </label>
-        <label class="field" id="signup-email-field">
-          <span data-i18n="lbl_email">ایمیل (اختیاری)</span>
-          <input type="email" id="signup-email" placeholder="name@example.com" maxlength="190" aria-describedby="email-hint" autocomplete="email" dir="ltr">
-          <small id="email-hint" class="field-hint" data-i18n="email_hint">بدون ایمیل، رمز فراموش‌شده قابل بازیابی نیست.</small>
-        </label>
         <div class="field">
           <span>انتخاب تصویر</span>
           <div class="avatar-picker" id="signup-avatar-picker"></div>
         </div>
+        <label class="field" id="signup-code-field" hidden>
+          <span>کد ۶ رقمی</span>
+          <input type="text" id="signup-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr">
+          <small class="field-hint">کد به ایمیلت فرستاده شد. پوشهٔ هرزنامه را هم ببین.</small>
+        </label>
         <button type="submit" class="btn btn-primary btn-lg">ساخت حساب کاربری</button>
       </form>
     </div>

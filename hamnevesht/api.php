@@ -2,6 +2,14 @@
 declare(strict_types=1);
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+// Errors go to the log, never to the visitor: they can carry paths and queries.
+ini_set('display_errors', '0');
+set_exception_handler(function (Throwable $e): void {
+  error_log('hamnevesht: ' . $e->getMessage());
+  http_response_code(500);
+  echo json_encode(['ok' => false, 'error' => 'این کار انجام نشد. دوباره امتحان کن.'], JSON_UNESCAPED_UNICODE);
+});
 
 $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
   || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
@@ -217,6 +225,10 @@ function sendResetMail(string $to, string $username, string $token): bool {
     . '<td bgcolor="#1f3fae" style="background:#1f3fae;border-radius:10px;padding:13px 28px;text-align:center">'
     . '<a href="' . $link . '" style="color:#ffffff;font-weight:bold;text-decoration:none">انتخاب رمز تازه</a></td></tr></table>'
     . '<p style="font-size:14px;color:#5b6680">' . $end . '</p></div>';
+  return sendSiteMail($to, 'رمز موقت هم‌نوشت', $text, $html);
+}
+
+function sendSiteMail(string $to, string $title, string $text, string $html): bool {
   $from = resetMailFrom();
   $boundary = 'hn' . bin2hex(random_bytes(12));
   $part = fn(string $type, string $body) => "--{$boundary}\r\nContent-Type: {$type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($body));
@@ -227,7 +239,7 @@ function sendResetMail(string $to, string $username, string $token): bool {
     'Message-ID' => '<' . bin2hex(random_bytes(12)) . '@' . substr(strrchr($from, '@'), 1) . '>',
     'Auto-Submitted' => 'auto-generated',
   ];
-  $subject = '=?UTF-8?B?' . base64_encode('رمز موقت هم‌نوشت') . '?=';
+  $subject = '=?UTF-8?B?' . base64_encode($title) . '?=';
   $message = $part('text/plain', $text) . $part('text/html', $html) . "--{$boundary}--\r\n";
   // The server's own SMTP first: it is the only route here that answers with a queue id.
   // mail() on this host fails or reports nothing, so it is the last resort.
@@ -236,7 +248,7 @@ function sendResetMail(string $to, string $username, string $token): bool {
   $raw .= "\r\n" . $message;
   $smtp = sendViaLocalSmtp($from, $to, $raw, 'tcp://127.0.0.1:25', $accepted);
   if ($smtp === '') {
-    error_log('hamnevesht: reset mail handed to smtp: ' . $accepted);
+    error_log('hamnevesht: mail handed to smtp: ' . $accepted);
     return true;
   }
   $sendmail = sendViaSendmail($from, $raw);
@@ -250,6 +262,56 @@ function sendResetMail(string $to, string $username, string $token): bool {
   }
   error_log('hamnevesht: no way to send mail. PHP ' . PHP_VERSION . "; smtp: {$smtp}; sendmail: {$sendmail}");
   return false;
+}
+
+// ---- Codes that prove an email address belongs to the person asking ----
+const CODE_TTL = 15 * 60;
+const CODE_TRIES = 5;   // wrong guesses before a code dies
+
+function ensureCodeTable(PDO $pdo): void {
+  $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_codes (
+    what CHAR(64) NOT NULL PRIMARY KEY,
+    code_hash CHAR(64) NOT NULL,
+    created_at INT UNSIGNED NOT NULL,
+    tries TINYINT UNSIGNED NOT NULL DEFAULT 0
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+}
+
+function sendEmailCode(PDO $pdo, string $what, string $email): void {
+  ensureCodeTable($pdo);
+  if (noteTry($pdo, 'code-mail|' . $email, 3600)[1] > 5 || noteTry($pdo, 'code-ip|' . clientIp(), 3600)[1] > 30) {
+    respond(['ok' => false, 'error' => 'کدهای زیادی فرستاده شد. یک ساعت دیگر دوباره امتحان کن.'], 429);
+  }
+  $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+  $pdo->prepare('DELETE FROM hamghalam_codes WHERE created_at < ?')->execute([time() - CODE_TTL]);
+  $pdo->prepare('REPLACE INTO hamghalam_codes (what, code_hash, created_at, tries) VALUES (?, ?, ?, 0)')
+    ->execute([hash('sha256', $what), hash('sha256', $code), time()]);
+  $end = 'این کد ۱۵ دقیقه اعتبار دارد. آن را به کسی نده. اگر درخواست از تو نبوده، این ایمیل را نادیده بگیر.';
+  $text = "سلام،\n\nکد تأیید ایمیل تو در هم‌نوشت:\n\n{$code}\n\n{$end}\n";
+  $html = '<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;font-size:16px;line-height:1.9;color:#1b2a4a;max-width:480px">'
+    . '<p>سلام،</p><p>کد تأیید ایمیل تو در هم‌نوشت:</p>'
+    . '<p dir="ltr" style="font-family:monospace;font-size:30px;letter-spacing:6px;background:#eef2fc;border-radius:10px;padding:12px 16px;text-align:center">' . $code . '</p>'
+    . '<p style="font-size:14px;color:#5b6680">' . $end . '</p></div>';
+  if (!sendSiteMail($email, 'کد تأیید هم‌نوشت', $text, $html)) {
+    respond(['ok' => false, 'error' => 'ایمیل فرستاده نشد. کمی بعد دوباره امتحان کن.'], 503);
+  }
+}
+
+// Each try is counted before the comparison, so guesses sent at once can't slip past.
+function checkEmailCode(PDO $pdo, string $what, string $code): void {
+  ensureCodeTable($pdo);
+  $code = strtr($code, ['۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9','٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
+  $key = hash('sha256', $what);
+  $take = $pdo->prepare('UPDATE hamghalam_codes SET tries = tries + 1 WHERE what = ? AND created_at > ? AND tries < ?');
+  $take->execute([$key, time() - CODE_TTL, CODE_TRIES]);
+  $found = false;
+  if ($take->rowCount() === 1) {
+    $get = $pdo->prepare('SELECT code_hash FROM hamghalam_codes WHERE what = ?');
+    $get->execute([$key]);
+    $found = hash_equals((string)$get->fetchColumn(), hash('sha256', trim($code)));
+  }
+  if (!$found) respond(['ok' => false, 'error' => 'کد درست نیست یا منقضی شده. کد تازه بگیر.'], 400);
+  $pdo->prepare('DELETE FROM hamghalam_codes WHERE what = ?')->execute([$key]);
 }
 
 // Both return '' when the server took the message, otherwise why not.
@@ -334,37 +396,29 @@ if ($action === 'me') {
 
 if ($action === 'signup' && $method === 'POST') {
   $body = readJsonBody();
-  $name = trim((string)($body['name'] ?? ''));
-  $identifier = mb_strtolower(trim((string)($body['identifier'] ?? '')));
+  $name = mb_substr(trim((string)($body['name'] ?? '')), 0, 24);
+  $email = cleanEmail($body['email'] ?? ($body['identifier'] ?? ''));
   $password = (string)($body['password'] ?? '');
-  $avatar = trim((string)($body['avatar'] ?? '✍️')) ?: '✍️';
+  $avatar = mb_substr(trim((string)($body['avatar'] ?? '✍️')), 0, 16) ?: '✍️';
+  $code = trim((string)($body['code'] ?? ''));
 
-  if ($name === '' || $identifier === '' || $password === '') {
-    respond(['ok' => false, 'error' => 'لطفاً همه فیلدها را کامل کن.'], 400);
-  }
-  // New accounts only: an email address, or a username in English letters. Older names can still log in.
-  $validId = strpos($identifier, '@') !== false ? (bool)cleanEmail($identifier) : (bool)preg_match('/^[a-z0-9._-]{3,30}\z/', $identifier);
-  if (!$validId) {
-    respond(['ok' => false, 'error' => 'نام کاربری فقط با حروف انگلیسی، عدد و . _ - باشد (۳ تا ۳۰ کاراکتر)، یا یک ایمیل درست بنویس.'], 400);
-  }
+  // New accounts are an email address. Older accounts with a username can still log in.
+  if (!$email || mb_strlen($email) > 120) respond(['ok' => false, 'error' => 'یک ایمیل درست بنویس.'], 400);
+  if ($name === '' || $password === '') respond(['ok' => false, 'error' => 'لطفاً همه فیلدها را کامل کن.'], 400);
   if (mb_strlen($password) < 8 || !preg_match('/[A-Z]/', $password) || !preg_match('/[a-z]/', $password)) {
     respond(['ok' => false, 'error' => RULE_PASSWORD], 400);
   }
-  $email = cleanEmail($body['email'] ?? '');
-  if ($email === null) respond(['ok' => false, 'error' => 'این ایمیل درست به نظر نمی‌رسد.'], 400);
   ensureResetSchema($pdo);
+  $taken = $pdo->prepare('SELECT id FROM hamghalam_users WHERE identifier = ? OR email = ?');
+  $taken->execute([$email, $email]);
+  if ($taken->fetch()) respond(['ok' => false, 'error' => 'این ایمیل قبلاً ثبت شده است. از تب «ورود» وارد شو.'], 409);
 
-  $check = $pdo->prepare('SELECT id FROM hamghalam_users WHERE identifier = ?');
-  $check->execute([$identifier]);
-  if ($check->fetch()) {
-    respond(['ok' => false, 'error' => 'این نام کاربری یا ایمیل قبلاً ثبت شده است. از تب «ورود» وارد شو.'], 409);
+  if ($code === '') {
+    sendEmailCode($pdo, 'signup|' . $email, $email);
+    respond(['ok' => true, 'needCode' => true]);
   }
-  $emailToCheck = $email !== '' ? $email : (strpos($identifier, '@') !== false ? $identifier : '');
-  if ($emailToCheck !== '') {
-    $taken = $pdo->prepare('SELECT id FROM hamghalam_users WHERE identifier = ? OR email = ?');
-    $taken->execute([$emailToCheck, $emailToCheck]);
-    if ($taken->fetch()) respond(['ok' => false, 'error' => 'این ایمیل قبلاً برای حساب دیگری ثبت شده است.'], 409);
-  }
+  checkEmailCode($pdo, 'signup|' . $email, $code);
+  $identifier = $email;
 
   // Generous, because many phones share one address on mobile networks.
   if (noteTry($pdo, 'signup|' . clientIp(), 3600)[1] > 20) {
@@ -538,14 +592,32 @@ if ($action === 'update_profile' && $method === 'POST') {
     $email = cleanEmail($body['email']);
     if ($email === null) respond(['ok' => false, 'error' => 'این ایمیل درست به نظر نمی‌رسد.'], 400);
     ensureResetSchema($pdo);
-    if ($email !== '' && $email !== ($current['email'] ?? '')) {
-      $taken = $pdo->prepare('SELECT id FROM hamghalam_users WHERE (identifier = ? OR email = ?) AND id <> ?');
-      $taken->execute([$email, $email, $uid]);
-      if ($taken->fetch()) respond(['ok' => false, 'error' => 'این ایمیل قبلاً برای حساب دیگری ثبت شده است.'], 409);
-    }
-    $pdo->prepare('UPDATE hamghalam_users SET email = ? WHERE id = ?')->execute([$email, $uid]);
-    if ($email !== ($current['email'] ?? '')) {
-      // Links already sent to the old address stop working.
+    $byEmail = strpos($current['identifier'], '@') !== false;
+    $old = ($current['email'] ?? '') !== '' ? $current['email'] : ($byEmail ? $current['identifier'] : '');
+    // The recovery address decides who can take the account over, so an open session isn't enough to change it.
+    if ($email !== $old) {
+      if ($email === '' && $byEmail) respond(['ok' => false, 'error' => 'این حساب با ایمیل است و نمی‌تواند بدون ایمیل باشد.'], 400);
+      [$tryId, $tries] = noteTry($pdo, 'password-check|' . $uid, 900);
+      if ($tries > 8) respond(['ok' => false, 'error' => 'چند بار پشت هم اشتباه وارد شد. ۱۵ دقیقه دیگر امتحان کن.'], 429);
+      if (!password_verify((string)($body['password'] ?? ''), $current['password_hash'])) {
+        respond(['ok' => false, 'error' => 'برای تغییر ایمیل، رمز فعلی را درست بنویس.'], 403);
+      }
+      forgetTry($pdo, $tryId);
+      if ($email !== '') {
+        if (mb_strlen($email) > 120) respond(['ok' => false, 'error' => 'این ایمیل درست به نظر نمی‌رسد.'], 400);
+        $taken = $pdo->prepare('SELECT id FROM hamghalam_users WHERE (identifier = ? OR email = ?) AND id <> ?');
+        $taken->execute([$email, $email, $uid]);
+        if ($taken->fetch()) respond(['ok' => false, 'error' => 'این ایمیل قبلاً برای حساب دیگری ثبت شده است.'], 409);
+        $code = trim((string)($body['code'] ?? ''));
+        if ($code === '') {
+          sendEmailCode($pdo, 'email|' . $uid . '|' . $email, $email);
+          respond(['ok' => true, 'needCode' => true]);
+        }
+        checkEmailCode($pdo, 'email|' . $uid . '|' . $email, $code);
+      }
+      $pdo->prepare('UPDATE hamghalam_users SET email = ?, identifier = ? WHERE id = ?')
+        ->execute([$email, $byEmail ? $email : $current['identifier'], $uid]);
+      // Passwords already sent to the old address stop working.
       $pdo->prepare('UPDATE hamghalam_resets SET token_hash = NULL WHERE user_id = ?')->execute([$uid]);
     }
   }

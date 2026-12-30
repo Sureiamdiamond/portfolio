@@ -608,6 +608,7 @@ function renderProfileView() {
   const loginEmail = (profile?.identifier || "").includes("@") ? profile.identifier : "";
   document.getElementById("profile-email-input").value = profile?.email || loginEmail;
   document.getElementById("profile-email-field").hidden = !remoteAuth.enabled;
+  syncEmailChangeFields();
 
   // Avatar picker
   const picker = document.getElementById("avatar-picker");
@@ -1820,16 +1821,16 @@ function switchAuthTab(tab) {
   document.getElementById("auth-modal-sub").textContent = sub;
   if (tab === "signup") {
     renderSignupAvatarPicker();
-    syncSignupEmailField();
   }
 }
 
-// Someone who signs up with an email address has already given us one.
-function syncSignupEmailField() {
-  document.getElementById("signup-email-field").hidden =
-    !remoteAuth.enabled || document.getElementById("signup-identifier").value.includes("@");
+// The code belongs to one address: a different address starts over.
+function hideSignupCode() {
+  document.getElementById("signup-code-field").hidden = true;
+  document.getElementById("signup-code").value = "";
+  document.querySelector("#signup-form [type=submit]").textContent = "ساخت حساب کاربری";
 }
-document.getElementById("signup-identifier").addEventListener("input", syncSignupEmailField);
+document.getElementById("signup-identifier").addEventListener("input", hideSignupCode);
 
 function openAuthModal(tab = "login") {
   switchAuthTab(tab);
@@ -1837,6 +1838,12 @@ function openAuthModal(tab = "login") {
 }
 
 const AUTH_EN = {
+  "کد ۶ رقمی را بنویس.": "Enter the 6-digit code.",
+  "کدهای زیادی فرستاده شد. یک ساعت دیگر دوباره امتحان کن.": "Too many codes sent. Try again in an hour.",
+  "ایمیل فرستاده نشد. کمی بعد دوباره امتحان کن.": "The email couldn't be sent. Try again shortly.",
+  "کد درست نیست یا منقضی شده. کد تازه بگیر.": "That code is wrong or expired. Get a new one.",
+  "این ایمیل قبلاً ثبت شده است. از تب «ورود» وارد شو.": "That email is already registered. Use the Log in tab.",
+  "نام نویسنده و ایمیل را بنویس.": "Enter your writer name and email.",
   "نام کاربری یا رمز عبور اشتباه است.": "Wrong username or password.",
   "رمز عبور اشتباه است.": "Wrong password.",
   "حسابی با این نام کاربری یا ایمیل پیدا نشد.": "No account with that username or email.",
@@ -1958,22 +1965,38 @@ signupForm.addEventListener("submit", async (e) => {
   const hasUpper = /[A-Z]/.test(password);
   const hasLower = /[a-z]/.test(password);
   if (!name || !identifier) {
-    showAuthError("نام نویسنده و نام کاربری را بنویس.");
+    showAuthError("نام نویسنده و ایمیل را بنویس.");
     return;
   }
   if (password.length < 8 || !hasUpper || !hasLower) {
     showAuthError("رمز عبور باید حداقل ۸ کاراکتر و شامل یک حرف بزرگ و یک حرف کوچک انگلیسی باشد.");
     return;
   }
-  if (!identifier.includes("@") && !/^[a-z0-9._-]{3,30}$/.test(identifier)) {
-    showAuthError(I18N[currentLang].username_rule);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
+    showAuthError("یک ایمیل درست بنویس.");
     return;
   }
 
   if (remoteAuth.enabled) {
     try {
-      const email = identifier.includes("@") ? "" : document.getElementById("signup-email").value.trim();
-      const res = await apiRequest("signup", { name, identifier, email, password, avatar: signupAvatar });
+      const codeField = document.getElementById("signup-code-field");
+      const codeInput = document.getElementById("signup-code");
+      const code = codeField.hidden ? "" : codeInput.value.trim();
+      if (!codeField.hidden && !code) {
+        showAuthError("کد ۶ رقمی را بنویس.");
+        return;
+      }
+      const res = await apiRequest("signup", { name, email: identifier, password, avatar: signupAvatar, code });
+      if (res.needCode) {
+        codeField.hidden = false;
+        authErrorEl.hidden = true;
+        const submit = document.querySelector("#signup-form [type=submit]");
+        submit.textContent = "تأیید و ساخت حساب";
+        codeInput.focus();
+        submit.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      hideSignupCode();
       remoteAuth.user = res.user;
       remoteAuth.history = res.history || [];
       signupForm.reset();
@@ -2118,16 +2141,65 @@ document.getElementById("profile-back-btn").addEventListener("click", () => {
   showView("lobby");
 });
 
+// Changing the recovery email takes the current password, then a code sent to the new address.
+function savedProfileEmail() {
+  const user = remoteAuth.user;
+  return user?.email || (user?.identifier?.includes("@") ? user.identifier : "");
+}
+
+function syncEmailChangeFields() {
+  const changed = remoteAuth.enabled && document.getElementById("profile-email-input").value.trim().toLowerCase() !== savedProfileEmail();
+  document.getElementById("profile-email-password-field").hidden = !changed;
+  document.getElementById("profile-email-code-field").hidden = true;
+  document.getElementById("profile-email-code").value = "";
+  if (!changed) document.getElementById("profile-email-password").value = "";
+}
+document.getElementById("profile-email-input").addEventListener("input", syncEmailChangeFields);
+
+async function saveEmailChange(email, name, bio) {
+  const passwordInput = document.getElementById("profile-email-password");
+  const codeField = document.getElementById("profile-email-code-field");
+  const codeInput = document.getElementById("profile-email-code");
+  if (!passwordInput.value) {
+    document.getElementById("profile-email-password-field").hidden = false;
+    passwordInput.focus();
+    showToast("برای تغییر ایمیل، رمز فعلی را بنویس.");
+    return;
+  }
+  try {
+    const res = await apiRequest("update_profile", {
+      name, bio, avatar: selectedAvatar, email, password: passwordInput.value,
+      code: codeField.hidden ? "" : codeInput.value.trim()
+    });
+    if (res.needCode) {
+      codeField.hidden = false;
+      codeInput.focus();
+      showToast("کد به ایمیل تازه فرستاده شد.");
+      return;
+    }
+    remoteAuth.user = res.user;
+    syncProfileHeaderAndInputs();
+    renderProfileView();
+    showToast("پروفایل نویسندگی تو ذخیره شد!");
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
 document.getElementById("profile-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = document.getElementById("profile-name-input").value.trim();
   const bio = document.getElementById("profile-bio-input").value.trim();
   if (!name) return;
   const before = remoteAuth.user?.email || "";
+  const typedEmail = document.getElementById("profile-email-input").value.trim().toLowerCase();
+  if (remoteAuth.enabled && typedEmail !== savedProfileEmail()) {
+    saveEmailChange(typedEmail, name, bio);
+    return;
+  }
   const saving = saveProfile({
     name,
     bio,
-    ...(remoteAuth.enabled ? { email: document.getElementById("profile-email-input").value.trim().toLowerCase() } : {}),
     avatar: selectedAvatar,
     updatedAt: Date.now()
   });
@@ -3474,8 +3546,7 @@ function applyLanguage(lang) {
 
   setPh("join-code", t.ph_code);
   setPh("login-identifier", t.ph_identifier);
-  setPh("signup-identifier", t.ph_identifier);
-  setPh("login-password", t.ph_login_pass);
+    setPh("login-password", t.ph_login_pass);
   setPh("signup-password", t.ph_login_pass);
   setPh("profile-name-input", t.ph_name);
   setPh("signup-name", t.ph_name);
@@ -4230,6 +4301,23 @@ PDF، برای خواندن و چاپ|PDF, to read and print
 پاورقی|Footnote
 منبع|Source
 قالب کامل|Full template
+ایمیل|Email
+کد ۶ رقمی|6-digit code
+کد ۶ رقمی را بنویس.|Enter the 6-digit code.
+کد به ایمیلت فرستاده شد. پوشهٔ هرزنامه را هم ببین.|A code was emailed to you. Check spam too.
+کدهای زیادی فرستاده شد. یک ساعت دیگر دوباره امتحان کن.|Too many codes sent. Try again in an hour.
+ایمیل فرستاده نشد. کمی بعد دوباره امتحان کن.|The email couldn't be sent. Try again shortly.
+کد درست نیست یا منقضی شده. کد تازه بگیر.|That code is wrong or expired. Get a new one.
+این ایمیل قبلاً ثبت شده است. از تب «ورود» وارد شو.|That email is already registered. Use the Log in tab.
+نام نویسنده و ایمیل را بنویس.|Enter your writer name and email.
+رمز فعلی (برای تغییر ایمیل)|Current password (to change email)
+کد به ایمیل تازه فرستاده شد. بعد از نوشتن آن، دوباره ذخیره را بزن.|A code went to the new address. Enter it, then save again.
+کد به ایمیل تازه فرستاده شد.|A code went to the new address.
+برای تغییر ایمیل، رمز فعلی را بنویس.|Enter your current password to change the email.
+برای تغییر ایمیل، رمز فعلی را درست بنویس.|The current password is wrong.
+این حساب با ایمیل است و نمی‌تواند بدون ایمیل باشد.|This account signs in by email, so it needs one.
+چند بار پشت هم اشتباه وارد شد. ۱۵ دقیقه دیگر امتحان کن.|Too many wrong tries. Wait 15 minutes.
+تأیید و ساخت حساب|Confirm and create account
 خروج از اتاق میزبان|Leave your room
 خروج از اتاق مسابقه|Leave the race
 با خروج از اتاق، اتصال زنده برای رقیب متوقف می‌شود. آیا مطمئنی می‌خواهی خارج شوی؟|The others lose the live connection when you leave. Leave anyway?
