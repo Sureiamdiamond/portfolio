@@ -2498,8 +2498,23 @@ chapterTitleEl.addEventListener("input", () => {
   }));
 });
 
+// A word-count story has a hard limit: text that would add a word beyond it never goes in.
+function overWordLimit(ch, next) {
+  if (state.writingMode !== "micro") return false;
+  const limit = state.microWords || 6;
+  const added = countWords(next) - countWords(ch.content);
+  return added > 0 && getTotalWords() + added > limit;
+}
+
 editorEl.addEventListener("input", () => {
   const ch = getActiveChapter();
+  if (overWordLimit(ch, editorEl.value)) {
+    const caret = Math.max(0, editorEl.selectionStart - (editorEl.value.length - ch.content.length));
+    editorEl.value = ch.content;
+    editorEl.setSelectionRange(caret, caret);
+    showToast(`سقف این داستان ${state.microWords || 6} کلمه است.`);
+    return;
+  }
   ch.content = editorEl.value;
   updateEditorStats();
   renderChapters();
@@ -3589,6 +3604,7 @@ function renderStoryShowcase() {
     const isMe = s.id === state.myPlayerId;
     const voted = myVotes.has(s.id);
     const written = (s.chapters || []).filter((c) => (c.content || "").trim());
+    const words = written.map((c) => c.content).join(" ").replace(/[#*_`>~]/g, " ").split(/\s+/).filter(Boolean);
     const card = document.createElement("div");
     card.className = "showcase-item";
     card.innerHTML = `
@@ -3609,6 +3625,12 @@ function renderStoryShowcase() {
       const details = document.createElement("details");
       details.innerHTML = `<summary class="btn btn-outline btn-sm">${t.read_story}</summary><p class="showcase-excerpt showcase-full" dir="auto"></p>`;
       details.querySelector("p").textContent = text;
+      // The first five words as a taste; the whole story is under "read" and "download".
+      const preview = document.createElement("p");
+      preview.className = "showcase-excerpt showcase-preview";
+      preview.dir = "auto";
+      preview.textContent = words.slice(0, 5).join(" ") + (words.length > 5 ? " …" : "");
+      card.appendChild(preview);
       details.open = openStories.has(s.id);
       details.addEventListener("toggle", () => openStories[details.open ? "add" : "delete"](s.id));
       const download = document.createElement("button");
@@ -4120,6 +4142,7 @@ PDF کتاب دانلود شد!|PDF downloaded!
 
 const faNumber = (s) => String(s).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
 const EN_PATTERNS = [
+  [/^سقف این داستان (\d+) کلمه است\.$/, (m, n) => `This story is limited to ${n} words.`],
   [/^و (\d+) نفر دیگر$/, (m, n) => `and ${n} more`],
   [/^(\d+) نفر که نامشان ثبت نشده$/, (m, n) => `${n} without a saved name`],
   [/^([۰-۹0-9]+) (کلمه)$/, "$1 words"],

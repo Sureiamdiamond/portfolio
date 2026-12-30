@@ -1857,3 +1857,7 @@ body.focus-mode .site-credit { display: none; }
 [data-like-id].is-liked { opacity: 0.6; }
 .likers-list { list-style: none; padding: 0; margin: 0 0 0.75rem; max-height: 50vh; overflow-y: auto; }
 .likers-list li { padding: 0.5rem 0; border-bottom: 1px solid var(--border); }
+
+/* Five-word taste of each story after a race */
+.showcase-preview { margin: 0.5rem 0 0; }
+.showcase-item:has(details[open]) .showcase-preview { display: none; }
