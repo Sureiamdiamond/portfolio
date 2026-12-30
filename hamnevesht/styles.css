@@ -1880,3 +1880,11 @@ body.focus-mode .site-credit { display: none; }
 /* Narrow phones: the English header is wider, so drop the written name and keep the logo */
 @media (max-width: 420px) { [dir="ltr"] .brand-text { display: none; } }
 @media (max-width: 360px) { .brand-text { display: none; } .header-inner { gap: 0.4rem; } }
+
+/* Waiting on the server: a spinner beside the label */
+button.is-loading, .my-story.is-loading { cursor: progress; }
+button.is-loading::after, .my-story.is-loading .my-story-tick::after {
+  content: ""; display: inline-block; flex: none; width: 1em; height: 1em; margin-inline-start: 0.5em; vertical-align: -0.15em;
+  border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: btn-spin 0.7s linear infinite;
+}
+@keyframes btn-spin { to { transform: rotate(360deg); } }

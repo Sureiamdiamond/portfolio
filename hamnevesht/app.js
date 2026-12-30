@@ -39,7 +39,52 @@ const remoteAuth = {
 };
 let remoteSaveTimer = null;
 
+// A pressed button spins while it waits, and ignores further presses until it is done.
+let pressedButton = null;
+// These save in the background: nobody is waiting for them.
+const QUIET_ACTIONS = new Set(["save_room", "delete_room"]);
+
+function startBusy(el) {
+  if (!el) return;
+  el.dataset.busy = String(Number(el.dataset.busy || 0) + 1);
+  el.classList.add("is-loading");
+  el.setAttribute("aria-busy", "true");
+}
+
+function stopBusy(el) {
+  if (!el) return;
+  const left = Math.max(0, Number(el.dataset.busy || 0) - 1);
+  el.dataset.busy = String(left);
+  if (left) return;
+  el.classList.remove("is-loading");
+  el.removeAttribute("aria-busy");
+}
+
+function notePress(el, e) {
+  if (!el) return;
+  if (el.classList.contains("is-loading")) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    return;
+  }
+  pressedButton = el;
+  setTimeout(() => { if (pressedButton === el) pressedButton = null; }, 0);
+}
+
+document.addEventListener("click", (e) => notePress(e.target.closest("button"), e), true);
+document.addEventListener("submit", (e) => notePress(e.submitter || e.target.querySelector("[type=submit]"), e), true);
+
 async function apiRequest(action, body = null) {
+  const button = QUIET_ACTIONS.has(action) ? null : pressedButton;
+  startBusy(button);
+  try {
+    return await sendApiRequest(action, body);
+  } finally {
+    stopBusy(button);
+  }
+}
+
+async function sendApiRequest(action, body) {
   const opts = {
     method: body ? "POST" : "GET",
     credentials: "same-origin",
@@ -579,6 +624,7 @@ async function renderMyStories() {
     const box = row.querySelector("input");
     box.addEventListener("change", async () => {
       box.disabled = true;
+      startBusy(row);
       try {
         await apiRequest("set_story_visibility", { id: Number(st.id), visible: box.checked });
         showToast(box.checked ? "داستان در گالری دیده می‌شود." : "داستان از گالری برداشته شد.");
@@ -586,6 +632,7 @@ async function renderMyStories() {
         box.checked = !box.checked;
         showToast(err.message === "API_UNAVAILABLE" ? "ارتباط برقرار نشد. کمی بعد دوباره امتحان کن." : err.message);
       }
+      stopBusy(row);
       box.disabled = false;
     });
     list.appendChild(row);
@@ -1244,6 +1291,7 @@ let joinTimer = null;
 
 function setJoinBusy(busy) {
   const btn = document.querySelector("#join-room-form [type=submit]");
+  if (busy !== btn.classList.contains("is-loading")) (busy ? startBusy : stopBusy)(btn);
   btn.disabled = busy;
   btn.textContent = busy ? I18N[currentLang].join_searching : I18N[currentLang].join_btn;
 }
@@ -2952,6 +3000,7 @@ document.getElementById("download-pdf-btn").addEventListener("click", async (e) 
   const label = btn.textContent;
   btn.disabled = true;
   btn.textContent = "در حال ساخت PDF...";
+  startBusy(btn);
   try {
     saveFile(await createBookPdf(bookToDownload), bookFileName(bookToDownload), "pdf");
     downloadModal.close();
@@ -2960,6 +3009,7 @@ document.getElementById("download-pdf-btn").addEventListener("click", async (e) 
     downloadModal.close();
     showToast("ساخت PDF انجام نشد. فایل متنی را دانلود کن.");
   } finally {
+    stopBusy(btn);
     btn.disabled = false;
     btn.textContent = label;
   }
@@ -3217,6 +3267,9 @@ window.addEventListener("beforeunload", (e) => {
 
 // Init profile (PHP backend if available, else localStorage), history banner & invite link
 (async function initApp() {
+  // Signing in before the server has answered would miss it: these wait, visibly.
+  const gate = ["gate-login-btn", "gate-signup-btn"].map((id) => document.getElementById(id));
+  gate.forEach(startBusy);
   try {
     const me = await apiRequest("me");
     remoteAuth.enabled = true;
@@ -3225,6 +3278,7 @@ window.addEventListener("beforeunload", (e) => {
   } catch {
     remoteAuth.enabled = false;
   }
+  gate.forEach(stopBusy);
 
   syncProfileHeaderAndInputs();
   renderResumeBanner();
