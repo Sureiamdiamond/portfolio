@@ -1,8 +1,6 @@
 name: SSL certificate check
 
-# parsabanitaba.ir renews by itself (cPanel AutoSSL, about 29 days before it expires).
-# hamnevesht.ir does NOT (AutoSSL's HTTP check fails there): it is a Parspack free 3-month certificate,
-# renewed by hand (Parspack order + DNS TXT + cPanel install).
+# The host renews both domains by itself (cPanel AutoSSL, about 29 days before expiry).
 # This job only watches: if the live certificate has too few days left, is broken, or cannot be read,
 # it opens an issue assigned to the repository owner, and closes it once the certificate is fine again.
 
@@ -72,7 +70,7 @@ jobs:
           if [ "$OK" = true ]; then
             [ -z "$number" ] || gh issue close "$number" --comment "The certificate is fine again."$'\n\n'"$REPORT"
           elif [ -z "$number" ]; then
-            body="The daily check found a problem:"$'\n\n'"$REPORT"$'\n'"parsabanitaba.ir should have renewed by itself: open cPanel > SSL/TLS Certificates > Status. hamnevesht.ir is renewed by hand: order a new free certificate in Parspack (DNS TXT check) and install it in cPanel > SSL/TLS > Install."
+            body="The daily check found a problem:"$'\n\n'"$REPORT"$'\n'"The host should have renewed the certificate by itself. Open cPanel > SSL/TLS Certificates > Status, or order a new free certificate in Parspack (DNS TXT check) and install it in cPanel > SSL/TLS > Install."
             gh issue create --title "$title" --assignee "$OWNER" --body "$body"
           fi
           [ "$OK" = true ]
