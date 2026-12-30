@@ -2745,3 +2745,14 @@ function run_hamnevesht_slicer_swap_v44_migration(PDO $pdo): void {
     $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . HAMNEVESHT_SLICER_SWAP_V44_MIGRATION . "', '1')");
     $pdo->commit();
 }
+
+const HAMNEVESHT_NO_SUBTITLE_V45_MIGRATION = 'migration_hamnevesht_no_subtitle_v45';
+
+/** Hamnevesht shows no "Web app" / «وب‌اپ» line under its name (Parsa, 2026-12-30). */
+function run_hamnevesht_no_subtitle_v45_migration(PDO $pdo): void {
+    if ($pdo->query("SELECT 1 FROM profile WHERE k = '" . HAMNEVESHT_NO_SUBTITLE_V45_MIGRATION . "'")->fetchColumn()) {
+        return;
+    }
+    $pdo->prepare("UPDATE projects SET subtitle = '', subtitle_fa = '' WHERE LOWER(TRIM(title)) = 'hamnevesht'")->execute();
+    $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . HAMNEVESHT_NO_SUBTITLE_V45_MIGRATION . "', '1')");
+}
