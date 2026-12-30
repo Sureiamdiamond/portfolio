@@ -2719,3 +2719,29 @@ function run_hamnevesht_project_v43_migration(PDO $pdo): void {
     }
     $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . HAMNEVESHT_PROJECT_V43_MIGRATION . "', '1')");
 }
+
+const HAMNEVESHT_SLICER_SWAP_V44_MIGRATION = 'migration_hamnevesht_slicer_swap_v44';
+
+/** Hamnevesht and Benchy Slicer trade places in the Projects section (Parsa, 2026-12-30). Every other card keeps its place; sort is renumbered 1..N in the current order so ties do not matter. */
+function run_hamnevesht_slicer_swap_v44_migration(PDO $pdo): void {
+    if ($pdo->query("SELECT 1 FROM profile WHERE k = '" . HAMNEVESHT_SLICER_SWAP_V44_MIGRATION . "'")->fetchColumn()) {
+        return;
+    }
+    $rows = $pdo->query('SELECT id, LOWER(TRIM(title)) AS t FROM projects ORDER BY sort, id DESC')->fetchAll();
+    $ids = array_map(fn($r) => (int) $r['id'], $rows);
+    $a = $b = null;
+    foreach ($rows as $i => $r) {
+        if ($r['t'] === 'hamnevesht') { $a = $i; }
+        if ($r['t'] === 'benchy slicer') { $b = $i; }
+    }
+    $pdo->beginTransaction();
+    if ($a !== null && $b !== null) {
+        [$ids[$a], $ids[$b]] = [$ids[$b], $ids[$a]];
+        $update = $pdo->prepare('UPDATE projects SET sort = ? WHERE id = ?');
+        foreach ($ids as $i => $id) {
+            $update->execute([$i + 1, $id]);
+        }
+    }
+    $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . HAMNEVESHT_SLICER_SWAP_V44_MIGRATION . "', '1')");
+    $pdo->commit();
+}
