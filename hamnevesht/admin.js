@@ -216,6 +216,21 @@ function ranking(id, lines) {
   }));
 }
 
+const MODES = [
+  ["story", "داستان", "۱۵۰ تا ۴۰۰۰ کلمه، با فصل‌بندی کتاب"],
+  ["scientific", "مقاله علمی", "۳۴۰۰ تا ۴۶۰۰ کلمه، با ابزار ارجاع و فرمول"],
+  ["micro", "داستان کلمه‌ای", "۳ تا ۱۰ کلمه"]
+];
+
+function renderModes() {
+  $("adm-modes").replaceChildren(...MODES.map(([mode, title, detail]) => {
+    const on = data.modes.includes(mode);
+    return row(title, `${detail} · ${on ? "در سایت هست" : "برداشته شده"}`, [
+      button(on ? "برداشتن" : "گذاشتن", (b) => change("admin_mode", { mode, on: !on }, b, on ? `«${title}» برداشته شد.` : `«${title}» به سایت برگشت.`))
+    ]);
+  }));
+}
+
 function renderLog() {
   const list = $("adm-log");
   list.replaceChildren(...data.log.map((line) => row(line.what, `${line.admin} · ${ago(line.created_at)}`, [])));
@@ -267,6 +282,7 @@ function render() {
   ranking("adm-topics", data.topTopics.map((t) => `${t.topic}: ${fa(t.n)} بار`));
   renderUsers();
   renderStories();
+  renderModes();
   renderLog();
   renderSecurity();
 }

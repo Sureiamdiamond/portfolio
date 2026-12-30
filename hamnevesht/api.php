@@ -402,22 +402,37 @@ function respondThenContinue(array $data): void {
 $action = $_GET['action'] ?? '';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
+// Kinds of writing the admin can take off the site and put back. No row means all of them.
+const WRITING_MODES = ['story' => 'داستان', 'scientific' => 'مقاله علمی', 'micro' => 'داستان کلمه‌ای'];
+
+function enabledModes(PDO $pdo): array {
+  try {
+    $value = $pdo->query("SELECT value FROM hamghalam_settings WHERE name = 'modes'")->fetchColumn();
+  } catch (PDOException $e) {
+    $value = false; // the table appears with the first change
+  }
+  $saved = $value === false ? [] : (json_decode((string)$value, true) ?: []);
+  $on = array_values(array_intersect(array_keys(WRITING_MODES), $saved));
+  return $on ?: array_keys(WRITING_MODES);
+}
+
 if ($action === 'me') {
   $uid = currentUserId();
   if (!$uid) {
-    respond(['ok' => true, 'user' => null, 'history' => []]);
+    respond(['ok' => true, 'user' => null, 'history' => [], 'modes' => enabledModes($pdo)]);
   }
   $stmt = $pdo->prepare('SELECT * FROM hamghalam_users WHERE id = ?');
   $stmt->execute([$uid]);
   $user = $stmt->fetch();
   if (!$user) {
     unset($_SESSION['hamghalam_user_id']);
-    respond(['ok' => true, 'user' => null, 'history' => []]);
+    respond(['ok' => true, 'user' => null, 'history' => [], 'modes' => enabledModes($pdo)]);
   }
   respond([
     'ok' => true,
     'user' => formatUserRow($user),
     'history' => fetchUserHistory($pdo, $uid),
+    'modes' => enabledModes($pdo),
   ]);
 }
 
@@ -1141,6 +1156,7 @@ if ($action === 'admin_data') {
     'stories' => $pdo->query('SELECT id, user_id, author_name, title, content, word_count, likes, created_at, hidden, blocked
       FROM hamghalam_gallery ORDER BY created_at DESC LIMIT 200')->fetchAll(),
     'log' => $pdo->query('SELECT admin, what, created_at FROM hamghalam_admin_log ORDER BY id DESC LIMIT 100')->fetchAll(),
+    'modes' => enabledModes($pdo),
     'twoStep' => $admin['totp_secret'] !== '',
     'backupLeft' => count(json_decode($admin['backup_codes'], true) ?: []),
   ]);
@@ -1235,6 +1251,24 @@ if ($action === 'admin_delete_user' && $method === 'POST') {
   $pdo->prepare('DELETE FROM hamghalam_users WHERE id = ?')->execute([$id]);
   logAdmin($pdo, $name, 'حساب را حذف کرد: ' . $user['identifier']);
   $pdo->commit();
+  respond(['ok' => true]);
+}
+
+if ($action === 'admin_mode' && $method === 'POST') {
+  $name = requireAdmin($pdo);
+  $body = readJsonBody();
+  $mode = (string)($body['mode'] ?? '');
+  if (!isset(WRITING_MODES[$mode])) respond(['ok' => false, 'error' => 'درخواست نامعتبر است.'], 400);
+  $on = !empty($body['on']);
+  $modes = array_diff(enabledModes($pdo), [$mode]);
+  if ($on) $modes[] = $mode;
+  if (!$modes) respond(['ok' => false, 'error' => 'دست‌کم یک نوع نوشتن باید در سایت بماند.'], 409);
+  $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_settings (
+    name VARCHAR(40) NOT NULL PRIMARY KEY,
+    value VARCHAR(2000) NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  $pdo->prepare("REPLACE INTO hamghalam_settings (name, value) VALUES ('modes', ?)")->execute([json_encode(array_values($modes))]);
+  logAdmin($pdo, $name, ($on ? 'نوع نوشتن را گذاشت: ' : 'نوع نوشتن را برداشت: ') . WRITING_MODES[$mode]);
   respond(['ok' => true]);
 }
 

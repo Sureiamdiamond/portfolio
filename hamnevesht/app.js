@@ -1696,7 +1696,30 @@ const SCIENTIFIC_WORD_GOALS = [
   { val: 4600, label: "۴۶۰۰ کلمه" }
 ];
 
+// Kinds of writing the site offers. The admin panel can take one off; the server says which are left.
+const ALL_WRITING_MODES = ["story", "scientific", "micro"];
+let offeredModes = ALL_WRITING_MODES;
+const modeOptions = [...document.querySelectorAll("#setting-writing-mode option")];
+const MODE_TITLES = { fa: ["یک جور مسابقه", "دو جور مسابقه", "سه جور مسابقه"], en: ["One kind of race", "Two kinds of race", "Three kinds of race"] };
+
+function applyOfferedModes() {
+  ALL_WRITING_MODES.forEach((mode) => {
+    document.querySelector(`.modes [data-mode="${mode}"]`).hidden = !offeredModes.includes(mode);
+  });
+  document.querySelector('[data-i18n="modes_title"]').textContent = MODE_TITLES[currentLang][offeredModes.length - 1];
+}
+
+// A match already under way, or one the host chose, keeps its kind even if it was taken off since.
+function syncModeChoices() {
+  const keep = state.mode === "guest" || state.matchStarted;
+  if (!keep && !offeredModes.includes(state.writingMode)) state.writingMode = offeredModes[0];
+  const select = document.getElementById("setting-writing-mode");
+  select.replaceChildren(...modeOptions.filter((o) => offeredModes.includes(o.value) || o.value === state.writingMode));
+  select.value = state.writingMode;
+}
+
 function applyWritingModeUI() {
+  syncModeChoices();
   const mode = state.writingMode || "story";
   const microField = document.getElementById("field-micro-words");
   const wordGoalField = document.getElementById("field-word-goal");
@@ -3305,10 +3328,12 @@ window.addEventListener("beforeunload", (e) => {
     remoteAuth.enabled = true;
     remoteAuth.user = me.user || null;
     remoteAuth.history = me.history || [];
+    if (me.modes?.length) offeredModes = me.modes;
   } catch {
     remoteAuth.enabled = false;
   }
   gate.forEach(stopBusy);
+  applyOfferedModes();
 
   syncProfileHeaderAndInputs();
   renderResumeBanner();
@@ -3617,6 +3642,7 @@ function applyLanguage(lang) {
   const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
   const setPh = (id, val) => { const el = document.getElementById(id); if (el) el.placeholder = val; };
 
+  applyOfferedModes();
   setText("lang-toggle", t.lang_btn);
   setText("copy-link-btn", t.copy_link);
   setText("arena-copy-link-btn", t.copy_link);

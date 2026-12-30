@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css?v=45">
   <script src="qrcode.js?v=1" defer></script>
-  <script src="admin.js?v=3" defer></script>
+  <script src="admin.js?v=4" defer></script>
   <style>
     .adm { max-width: 900px; margin: 0 auto; padding: 1.2rem 1rem 3rem; display: grid; gap: 1.2rem; }
     .adm [hidden] { display: none !important; }
@@ -83,6 +83,7 @@
         <button type="button" class="btn btn-primary btn-sm" data-tab="overview">آمار</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="users">کاربران</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="stories">داستان‌ها</button>
+        <button type="button" class="btn btn-outline btn-sm" data-tab="modes">نوع نوشتن</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="log">گزارش کارها</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="security">امنیت</button>
       </div>
@@ -115,6 +116,7 @@
       </section>
 
       <section class="card" id="tab-stories" hidden><div id="adm-stories"></div></section>
+      <section class="card" id="tab-modes" hidden><p>نوعی که برداری، از صفحهٔ اصلی و از تنظیمات اتاق پنهان می‌شود. مسابقه‌های ذخیره‌شده سر جایشان می‌مانند.</p><div id="adm-modes"></div></section>
       <section class="card" id="tab-log" hidden><div id="adm-log"></div></section>
 
       <div id="tab-security" hidden>
