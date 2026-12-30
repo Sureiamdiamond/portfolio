@@ -291,12 +291,35 @@ document.getElementById("theme-toggle").addEventListener("click", () => {
 
 // Toast helper
 let toastTimer = null;
+// Notices stay above everything: inside the newest open dialog (the rest of the page is covered and
+// dimmed) and in the browser's top layer, so no window can sit over them.
+const openDialogs = [];
+function raiseNotices() {
+  const host = openDialogs[openDialogs.length - 1] || document.body;
+  for (const el of [document.getElementById("toast"), document.getElementById("done-pop")]) {
+    if (!el) continue;
+    if (el.parentNode !== host) host.appendChild(el);
+    if (!el.showPopover) continue;
+    try {
+      if (el.matches(":popover-open")) el.hidePopover();
+      if (!el.hidden) el.showPopover();
+    } catch {}
+  }
+}
+new MutationObserver((records) => {
+  for (const { target } of records) {
+    if (target.tagName !== "DIALOG") continue;
+    const at = openDialogs.indexOf(target);
+    if (at >= 0) openDialogs.splice(at, 1);
+    if (target.open) openDialogs.push(target);
+  }
+  if (records.some((r) => r.target.tagName === "DIALOG")) raiseNotices();
+}).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["open"] });
+
 function showToast(msg) {
-  // An open dialog covers the page, so the notice has to sit inside it to be seen.
-  const host = [...document.querySelectorAll("dialog[open]")].pop() || document.body;
-  if (toastEl.parentNode !== host) host.appendChild(toastEl);
   toastEl.textContent = msg;
   toastEl.hidden = false;
+  raiseNotices();
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     toastEl.hidden = true;
@@ -2994,6 +3017,7 @@ function showPopup(text) {
   const pop = document.getElementById("done-pop");
   pop.textContent = text;
   pop.hidden = false;
+  raiseNotices();
   playSound("alert");
   clearTimeout(donePopupTimer);
   donePopupTimer = setTimeout(hideDonePopup, 5000);
@@ -4168,6 +4192,44 @@ PDF، برای خواندن و چاپ|PDF, to read and print
 متنی از این نویسنده نرسیده است.|No text has arrived from this writer.
 پیش‌نمایش|Preview
 متن نمونه|Sample text
+اتاق بسته شد|Room closed
+اتاق به‌صورت کامل بسته شد.|The room is closed.
+از اتاق خارج شدی|You left
+انتشار الان ممکن نیست. کمی بعد دوباره امتحان کن.|Publishing isn't possible right now. Try again shortly.
+با بستن کامل اتاق، اتاق برای همه اعضا بسته می‌شود و از تاریخچه تو نیز حذف خواهد شد. آیا مطمئنی؟|Closing the room shuts it for everyone and removes it from your history. Sure?
+برای ساخت اتاق ابتدا وارد حساب کاربری خود شو.|Log in first to create a room.
+برای ورود به اتاق ابتدا وارد حساب کاربری خود شو.|Log in first to join a room.
+برنده 🏆|Winner 🏆
+برنده 🏆 · خارج شدی|Winner 🏆 · you left
+برنده 🏆 · دور قبلی|Winner 🏆 · earlier round
+بستن کامل اتاق|Close the room
+بله، اتاق را ببند|Yes, close it
+بله، برگرد به صفحه اصلی|Yes, go home
+بله، خروج از حساب|Yes, log out
+حالت تمرکز|Focus Mode
+خروج|Log out
+خروج از حالت تمرکز|Exit focus
+در حال بارگذاری…|Loading…
+در حال ساخت PDF...|Making the PDF...
+دور قبلی|Earlier round
+ساخت اتاق جدید|Create New Room
+شروع کن به نوشتن!|Start writing!
+فقط میزبان می‌تواند گردونه را بچرخاند!|Only the host can spin for a topic.
+مساوی 🤝|Tie 🤝
+موضوع و زمان را انتخاب کن و مسابقه ۳ نفره آزمایشی را شروع کن!|Pick a topic and time, then start the practice race.
+میزبان این اتاق را به‌صورت کامل بست.|The host closed this room.
+نام نویسنده و نام کاربری را بنویس.|Enter your writer name and username.
+نویسنده مهمان|Guest writer
+کتاب هم‌نوشت|Hamnevesht book
+⚡ چالش استفاده شد ✓|⚡ Twist used ✓
+🔬 ابزار مقاله:|🔬 Paper tools:
+چکیده|Abstract
+کلیدواژه|Keywords
+[1] ارجاع|[1] Cite
+جدول|Table
+پاورقی|Footnote
+منبع|Source
+قالب کامل|Full template
 خروج از اتاق میزبان|Leave your room
 خروج از اتاق مسابقه|Leave the race
 با خروج از اتاق، اتصال زنده برای رقیب متوقف می‌شود. آیا مطمئنی می‌خواهی خارج شوی؟|The others lose the live connection when you leave. Leave anyway?
@@ -4216,6 +4278,15 @@ PDF کتاب دانلود شد!|PDF downloaded!
 
 const faNumber = (s) => String(s).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
 const EN_PATTERNS = [
+  [/^(.+) هنوز اعلام نکرده که نوشتنش تمام شده\. مسابقه برای همه پایان پیدا کند؟$/, (m, who) => `${who.replace(/، /g, ", ")} hasn't said they're finished. End the race for everyone?`],
+  [/^اتاق (\S+) • موضوع: «(.+)» • (\d+) کلمه نوشته‌شده$/, (m, c, t, n) => `Room ${c} • Topic: ${EN_TEXT[t] || t} • ${n} words written`],
+  [/^تا (.+) دیگر امکان ارسال چالش جدید نیست\.$/, (m, t) => `Next twist possible in ${t}.`],
+  [/^ظرفیت اتاق \((\d+) نفر\) تکمیل است\.$/, (m, n) => `The room is full (${n} writers).`],
+  [/^کد اتاق (\S+) آماده است — نامت را بنویس و وارد شو!$/, (m, c) => `Room ${c} is ready. Enter your name and join.`],
+  [/^⚠️ از سقف (\d+) کلمه رد شدی! \((\d+) \/ \d+ کلمه\) — (\d+) کلمه کم کن\.$/, (m, l, n, o) => `⚠️ Over the ${l}-word limit (${n}/${l}). Remove ${o}.`],
+  [/^⚡ چالش داستان کلمه‌ای: (\d+) \/ (\d+) کلمه \((\d+) کلمه دیگر بنویس\)$/, (m, n, l, r) => `⚡ Word-count story: ${n}/${l} words (${r} to go)`],
+  [/^✅ دقیقاً (\d+) کلمه نوشتی! عالیه!$/, (m, n) => `✅ Exactly ${n} words. Great!`],
+  [/^🔥 فقط (\d+) کلمه \(کمتر از ۱۰٪\) تا رسیدن به هدف (\d+) کلمه باقی مونده!$/, (m, r, g) => `🔥 Only ${r} words left to reach ${g}!`],
   [/^سقف این داستان (\d+) کلمه است\.$/, (m, n) => `This story is limited to ${n} words.`],
   [/^و (\d+) نفر دیگر$/, (m, n) => `and ${n} more`],
   [/^(\d+) نفر که نامشان ثبت نشده$/, (m, n) => `${n} without a saved name`],
