@@ -65,6 +65,7 @@ function formatUserRow(array $row): array {
     'name' => $row['name'],
     'bio' => $row['bio'],
     'avatar' => $row['avatar'],
+    'isPrivate' => !empty($row['is_private']),
     'unlockedAchievements' => is_array($ach) ? $ach : [],
     'createdAt' => (int)$row['created_at'],
     'updatedAt' => (int)$row['updated_at'],
@@ -110,6 +111,10 @@ function ensureUserSchema(PDO $pdo): void {
   }
   if (!$pdo->query("SHOW COLUMNS FROM hamghalam_users LIKE 'last_seen'")->fetch()) {
     $pdo->exec('ALTER TABLE hamghalam_users ADD COLUMN last_seen INT UNSIGNED NOT NULL DEFAULT 0');
+  }
+  // Set by the user: others then see only the name, picture and bio.
+  if (!$pdo->query("SHOW COLUMNS FROM hamghalam_users LIKE 'is_private'")->fetch()) {
+    $pdo->exec('ALTER TABLE hamghalam_users ADD COLUMN is_private TINYINT(1) NOT NULL DEFAULT 0');
   }
   $ready = true;
 }
@@ -614,6 +619,7 @@ if ($action === 'update_profile' && $method === 'POST') {
   $achJson = isset($body['unlockedAchievements']) && is_array($body['unlockedAchievements'])
     ? json_encode(array_values(array_unique($body['unlockedAchievements'])))
     : $current['unlocked_achievements'];
+  $private = isset($body['isPrivate']) ? (int)(bool)$body['isPrivate'] : (int)$current['is_private'];
 
   if (isset($body['email'])) {
     $email = cleanEmail($body['email']);
@@ -650,9 +656,9 @@ if ($action === 'update_profile' && $method === 'POST') {
   }
 
   $upd = $pdo->prepare(
-    'UPDATE hamghalam_users SET name = ?, bio = ?, avatar = ?, unlocked_achievements = ?, updated_at = ? WHERE id = ?'
+    'UPDATE hamghalam_users SET name = ?, bio = ?, avatar = ?, unlocked_achievements = ?, is_private = ?, updated_at = ? WHERE id = ?'
   );
-  $upd->execute([$name ?: $current['name'], $bio, $avatar ?: '✍️', $achJson, $now, $uid]);
+  $upd->execute([$name ?: $current['name'], $bio, $avatar ?: '✍️', $achJson, $private, $now, $uid]);
 
   $stmt->execute([$uid]);
   respond(['ok' => true, 'user' => formatUserRow($stmt->fetch())]);
@@ -788,6 +794,44 @@ if ($action === 'leaderboard') {
     LIMIT 10';
   $rows = $pdo->query($sql)->fetchAll();
   respond(['ok' => true, 'leaderboard' => $rows]);
+}
+
+// What anyone may see of an account. Never the email, username or rooms; a private one gives no awards or books.
+if ($action === 'public_profile') {
+  ensureUserSchema($pdo);
+  ensureGalleryTable($pdo);
+  $stmt = $pdo->prepare('SELECT id, name, avatar, bio, is_private, unlocked_achievements FROM hamghalam_users WHERE id = ? AND blocked = 0');
+  $stmt->execute([(int)(readJsonBody()['id'] ?? 0)]);
+  $row = $stmt->fetch();
+  if (!$row) respond(['ok' => false, 'error' => 'این پروفایل پیدا نشد.'], 404);
+  $person = [
+    'id' => (int)$row['id'],
+    'name' => $row['name'],
+    'avatar' => $row['avatar'],
+    'bio' => $row['bio'],
+    'private' => (bool)$row['is_private'],
+  ];
+  if (!$person['private']) {
+    $awards = json_decode($row['unlocked_achievements'] ?? '[]', true);
+    $person['awards'] = is_array($awards) ? array_values($awards) : [];
+    $books = $pdo->prepare('SELECT id, title, topic, word_count, likes FROM hamghalam_gallery
+      WHERE user_id = ? AND hidden = 0 AND blocked = 0 ORDER BY created_at DESC, id DESC LIMIT 100');
+    $books->execute([$person['id']]);
+    $person['books'] = $books->fetchAll();
+  }
+  respond(['ok' => true, 'person' => $person]);
+}
+
+// The text of one book from a public profile.
+if ($action === 'profile_book') {
+  ensureUserSchema($pdo);
+  ensureGalleryTable($pdo);
+  $stmt = $pdo->prepare('SELECT g.content, g.likes FROM hamghalam_gallery g JOIN hamghalam_users u ON u.id = g.user_id
+    WHERE g.id = ? AND g.hidden = 0 AND g.blocked = 0 AND u.blocked = 0 AND u.is_private = 0');
+  $stmt->execute([(int)(readJsonBody()['id'] ?? 0)]);
+  $book = $stmt->fetch();
+  if (!$book) respond(['ok' => false, 'error' => 'این کتاب دیگر در گالری نیست.'], 404);
+  respond(['ok' => true, 'content' => $book['content'], 'likes' => (int)$book['likes']]);
 }
 
 if ($action === 'gallery') {

@@ -10,14 +10,14 @@ const TOPICS = [
 const AVATARS = ["✍️", "📖", "🪶", "🦉", "☕", "🌙", "🔥", "🎭", "🦊", "🌟", "🎨"];
 
 const ACHIEVEMENTS = [
-  { id: "first_profile", icon: "🪶", title: "اولین گام", desc: "پروفایل نویسندگی خودت را ساختی", check: (p, h) => Boolean(p && p.name) },
-  { id: "words_100", icon: "✍️", title: "شروع داستان", desc: "حداقل ۱۰۰ کلمه در مجموع نوشتی", check: (_, h) => sumHistoryWords(h) >= 100 },
-  { id: "words_500_single", icon: "📖", title: "قلم روان", desc: "۵۰۰ کلمه یا بیشتر در یک کتاب نوشتی", check: (_, h) => h.some((r) => (r.myWords || 0) >= 500) },
-  { id: "first_win", icon: "🏆", title: "اولین پیروزی", desc: "برنده یک مسابقه دو نفره شدی", check: (_, h) => h.some(isWin) },
-  { id: "chapters_3", icon: "📑", title: "فصل‌ساز", desc: "کتابی با حداقل ۳ فصل نوشتی", check: (_, h) => h.some((r) => (r.chapters?.length || 0) >= 3) },
-  { id: "words_2000", icon: "🔥", title: "نویسنده پرکار", desc: "مجموع کلماتت به ۲۰۰۰ کلمه رسید", check: (_, h) => sumHistoryWords(h) >= 2000 },
-  { id: "marathon", icon: "🌙", title: "ماراتن نویسندگی", desc: "مسابقه‌ای با زمان ۱ ساعت یا بیشتر ساختی", check: (_, h) => h.some((r) => (r.durationMin || 0) >= 60) },
-  { id: "goal_hit", icon: "🎯", title: "هدف‌زن", desc: "به ۱۰۰٪ هدف کلمات یک مسابقه رسیدی", check: (_, h) => h.some((r) => (r.myWords || 0) >= (r.wordGoal || 500)) }
+  { id: "first_profile", icon: "🪶", title: "اولین گام", desc: "پروفایل نویسندگی خودت را ساختی", about: "پروفایل نویسندگی‌اش را ساخت", check: (p, h) => Boolean(p && p.name) },
+  { id: "words_100", icon: "✍️", title: "شروع داستان", desc: "حداقل ۱۰۰ کلمه در مجموع نوشتی", about: "حداقل ۱۰۰ کلمه در مجموع نوشت", check: (_, h) => sumHistoryWords(h) >= 100 },
+  { id: "words_500_single", icon: "📖", title: "قلم روان", desc: "۵۰۰ کلمه یا بیشتر در یک کتاب نوشتی", about: "۵۰۰ کلمه یا بیشتر در یک کتاب نوشت", check: (_, h) => h.some((r) => (r.myWords || 0) >= 500) },
+  { id: "first_win", icon: "🏆", title: "اولین پیروزی", desc: "برنده یک مسابقه دو نفره شدی", about: "برندهٔ یک مسابقه شد", check: (_, h) => h.some(isWin) },
+  { id: "chapters_3", icon: "📑", title: "فصل‌ساز", desc: "کتابی با حداقل ۳ فصل نوشتی", about: "کتابی با حداقل ۳ فصل نوشت", check: (_, h) => h.some((r) => (r.chapters?.length || 0) >= 3) },
+  { id: "words_2000", icon: "🔥", title: "نویسنده پرکار", desc: "مجموع کلماتت به ۲۰۰۰ کلمه رسید", about: "مجموع کلمه‌هایش به ۲۰۰۰ رسید", check: (_, h) => sumHistoryWords(h) >= 2000 },
+  { id: "marathon", icon: "🌙", title: "ماراتن نویسندگی", desc: "مسابقه‌ای با زمان ۱ ساعت یا بیشتر ساختی", about: "مسابقه‌ای با زمان ۱ ساعت یا بیشتر ساخت", check: (_, h) => h.some((r) => (r.durationMin || 0) >= 60) },
+  { id: "goal_hit", icon: "🎯", title: "هدف‌زن", desc: "به ۱۰۰٪ هدف کلمات یک مسابقه رسیدی", about: "به ۱۰۰٪ هدف کلمات یک مسابقه رسید", check: (_, h) => h.some((r) => (r.myWords || 0) >= (r.wordGoal || 500)) }
 ];
 
 const STORAGE = {
@@ -170,6 +170,11 @@ function getMyAvatar() {
   return loadProfile()?.avatar || "✍️";
 }
 
+// Lets the others open this writer's profile from the results. Null for visitors without an account.
+function getMyUserId() {
+  return remoteAuth.enabled ? Number(remoteAuth.user?.id) || null : null;
+}
+
 function getOpponents() {
   return state.players.filter((p) => p.id !== state.myPlayerId);
 }
@@ -183,6 +188,7 @@ function upsertPlayer(playerObj) {
       id: playerObj.id,
       name: playerObj.name || "نویسنده",
       avatar: playerObj.avatar || "✍️",
+      userId: Number(playerObj.userId) || null,
       words: Number(playerObj.words) || 0,
       isTyping: Boolean(playerObj.isTyping),
       isDone: Boolean(playerObj.isDone),
@@ -202,6 +208,7 @@ const viewRoom = document.getElementById("view-room");
 const viewArena = document.getElementById("view-arena");
 const viewProfile = document.getElementById("view-profile");
 const viewGallery = document.getElementById("view-gallery");
+const viewPerson = document.getElementById("view-person");
 const connectionPill = document.getElementById("connection-pill");
 const toastEl = document.getElementById("toast");
 
@@ -381,6 +388,7 @@ function showView(name) {
   viewArena.hidden = name !== "arena";
   viewProfile.hidden = name !== "profile";
   if (viewGallery) viewGallery.hidden = name !== "gallery";
+  viewPerson.hidden = name !== "person";
   document.body.dataset.view = name;
   window.scrollTo(0, 0);
 }
@@ -655,6 +663,8 @@ function renderProfileView() {
   const loginEmail = (profile?.identifier || "").includes("@") ? profile.identifier : "";
   document.getElementById("profile-email-input").value = profile?.email || loginEmail;
   document.getElementById("profile-email-field").hidden = !remoteAuth.enabled;
+  document.getElementById("profile-private-field").hidden = !remoteAuth.enabled || !remoteAuth.user;
+  document.getElementById("profile-private").checked = Boolean(profile?.isPrivate);
   syncEmailChangeFields();
 
   // Avatar picker
@@ -969,7 +979,7 @@ function connectAsGuest() {
     type: "guest_hello",
     playerId: state.myPlayerId,
     guestName: state.myName,
-    avatar: getMyAvatar(),
+    avatar: getMyAvatar(), userId: getMyUserId(),
     wordCount: state.myWords
   });
   if (typeof Peer === "undefined") return;
@@ -988,7 +998,7 @@ function connectAsGuest() {
         type: "guest_hello",
         playerId: state.myPlayerId,
         guestName: state.myName,
-        avatar: getMyAvatar(),
+        avatar: getMyAvatar(), userId: getMyUserId(),
         wordCount: state.myWords,
         isDone: state.myDone
       });
@@ -1101,7 +1111,7 @@ function resumeSavedRoom(code, newName) {
   state.players = [{
     id: state.myPlayerId,
     name: state.myName,
-    avatar: getMyAvatar(),
+    avatar: getMyAvatar(), userId: getMyUserId(),
     words: state.myWords,
     isTyping: false,
     isHost: state.mode === "host",
@@ -1220,7 +1230,7 @@ document.getElementById("create-room-form").addEventListener("submit", (e) => {
   state.players = [{
     id: "host",
     name,
-    avatar: getMyAvatar(),
+    avatar: getMyAvatar(), userId: getMyUserId(),
     words: 0,
     isTyping: false,
     isHost: true,
@@ -1275,7 +1285,7 @@ document.getElementById("join-room-form").addEventListener("submit", (e) => {
   state.players = [{
     id: state.myPlayerId,
     name,
-    avatar: getMyAvatar(),
+    avatar: getMyAvatar(), userId: getMyUserId(),
     words: 0,
     isTyping: false,
     isHost: false,
@@ -1340,7 +1350,7 @@ document.getElementById("start-demo-btn").addEventListener("click", () => {
   state.roomCode = "DEMO-01";
   state.matchStarted = false;
   state.players = [
-    { id: "host", name: state.myName, avatar: getMyAvatar(), words: 0, isTyping: false, isHost: true, connected: true },
+    { id: "host", name: state.myName, avatar: getMyAvatar(), userId: getMyUserId(), words: 0, isTyping: false, isHost: true, connected: true },
     { id: "bot_1", name: "نیما (آزمایشی)", avatar: "🦉", words: 0, isTyping: false, isHost: false, connected: true },
     { id: "bot_2", name: "سارا (آزمایشی)", avatar: "🌙", words: 0, isTyping: false, isHost: false, connected: true }
   ];
@@ -1432,6 +1442,7 @@ function handleIncomingMessage(msg) {
           id: pid,
           name: msg.guestName || "نویسنده",
           avatar: msg.avatar || "📖",
+          userId: Number(msg.userId) || null,
           words: Number(msg.wordCount) || 0,
           isTyping: false,
           isDone: Boolean(msg.isDone),
@@ -2234,6 +2245,25 @@ async function saveEmailChange(email, name, bio) {
   }
 }
 
+// Saved at once: a tick left unsaved would leave the profile open to everyone.
+document.getElementById("profile-private").addEventListener("change", async (e) => {
+  const box = e.target;
+  const row = document.getElementById("profile-private-field");
+  const wanted = box.checked;
+  box.disabled = true;
+  startBusy(row);
+  try {
+    const res = await apiRequest("update_profile", { isPrivate: wanted });
+    if (remoteAuth.user) remoteAuth.user.isPrivate = res.user.isPrivate;
+    showToast(wanted ? "پروفایلت خصوصی شد." : "پروفایلت برای همه باز شد.");
+  } catch (err) {
+    box.checked = !wanted;
+    showToast(err.message === "API_UNAVAILABLE" ? "ارتباط برقرار نشد. کمی بعد دوباره امتحان کن." : err.message);
+  }
+  stopBusy(row);
+  box.disabled = false;
+});
+
 document.getElementById("profile-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = document.getElementById("profile-name-input").value.trim();
@@ -2691,7 +2721,7 @@ function broadcastTypingStatus(isTyping) {
   upsertPlayer({
     id: state.myPlayerId,
     name: state.myName,
-    avatar: getMyAvatar(),
+    avatar: getMyAvatar(), userId: getMyUserId(),
     words: state.myWords,
     isTyping,
     isDone: state.myDone,
@@ -2763,7 +2793,7 @@ function updateEditorStats() {
   upsertPlayer({
     id: state.myPlayerId,
     name: state.myName,
-    avatar: getMyAvatar(),
+    avatar: getMyAvatar(), userId: getMyUserId(),
     words: state.myWords,
     isTyping: state.isTyping,
     isHost: state.mode === "host",
@@ -3090,7 +3120,7 @@ function openResultModal(customSubtitle) {
   sharedStories[state.myPlayerId] = {
     id: state.myPlayerId,
     name: state.myName || "شما",
-    avatar: getMyAvatar(),
+    avatar: getMyAvatar(), userId: getMyUserId(),
     title: state.bookTitle || state.selectedTopic,
     chapters: myChapters,
     votes: sharedStories[state.myPlayerId]?.votes || 0
@@ -3111,7 +3141,7 @@ function openResultModal(customSubtitle) {
     type: "story_share",
     playerId: state.myPlayerId,
     name: state.myName,
-    avatar: getMyAvatar(),
+    avatar: getMyAvatar(), userId: getMyUserId(),
     title: state.bookTitle || state.selectedTopic,
     chapters: myChapters
   });
@@ -3612,6 +3642,7 @@ function applyLanguage(lang) {
 
   const gallery = document.getElementById("view-gallery");
   if (gallery && !gallery.hidden) loadGalleryView();
+  if (!viewPerson.hidden) renderPerson();
 }
 
 document.getElementById("lang-toggle")?.addEventListener("click", () => {
@@ -3783,6 +3814,14 @@ function addStoryButtons(row, player) {
     actions.appendChild(b);
     return b;
   };
+  const userId = Number(player.userId) || 0;
+  if (userId && player.id !== state.myPlayerId && remoteAuth.enabled) {
+    button("پروفایل", () => openPerson(userId, () => {
+      showView("arena");
+      renderStoryShowcase();
+      resultModal.showModal();
+    }));
+  }
   const show = button("پیش‌نمایش", () => {
     if (text.hidden) {
       const s = story();
@@ -3964,6 +4003,8 @@ document.getElementById("modal-publish-btn")?.addEventListener("click", async ()
   }
 });
 
+const plainStory = (content) => String(content).replace(/^#{1,6}\s+/gm, "").replace(/\*\*/g, "").replace(/^\*\*\*$/gm, "٭ ٭ ٭");
+
 async function loadGalleryView() {
   const lbEl = document.getElementById("global-leaderboard");
   const galEl = document.getElementById("public-gallery-list");
@@ -3985,7 +4026,8 @@ async function loadGalleryView() {
     const medals = ["🥇", "🥈", "🥉"];
     lbEl.innerHTML = rows.length ? "" : `<div class="history-empty">${t.lb_empty}</div>`;
     rows.forEach((r, i) => {
-      const div = document.createElement("div");
+      const div = document.createElement("button");
+      div.type = "button";
       div.className = "glb-row";
       div.innerHTML = `
         <div style="display:flex;align-items:center;gap:0.6rem;">
@@ -3993,8 +4035,18 @@ async function loadGalleryView() {
           <span style="font-size:1.3rem;">${escapeHtml(r.avatar || "✍️")}</span>
           <div><strong>${escapeHtml(r.name)}</strong><small>${Number(r.wins) || 0} ${t.wins_unit} • ${Number(r.matches) || 0} ${t.matches_unit}</small></div>
         </div>
-        <strong style="color:var(--accent);">${Number(r.total_words) || 0} ${t.word_unit}</strong>
+        <strong class="glb-words">${Number(r.total_words) || 0} ${t.word_unit}</strong>
+        <svg class="glb-go" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
       `;
+      div.addEventListener("click", () => {
+        const lang = currentLang;
+        const top = window.scrollY;
+        openPerson(Number(r.id), () => {
+          showView("gallery");
+          window.scrollTo(0, top);
+          if (lang !== currentLang) loadGalleryView();
+        });
+      });
       lbEl.appendChild(div);
     });
   } catch {
@@ -4021,7 +4073,7 @@ async function loadGalleryView() {
       card.querySelector("h4").textContent = st.title;
       card.querySelector("h4").dir = card.querySelector(".gallery-story-body").dir = "auto";
       const body = card.querySelector(".gallery-story-body");
-      body.textContent = String(st.content).replace(/^#{1,6}\s+/gm, "").replace(/\*\*/g, "").replace(/^\*\*\*$/gm, "٭ ٭ ٭");
+      body.textContent = plainStory(st.content);
       body.title = t.tap_to_read;
       body.addEventListener("click", () => body.classList.toggle("is-open"));
       galEl.appendChild(card);
@@ -4087,6 +4139,144 @@ async function loadGalleryView() {
   document.getElementById("likers-close-btn").addEventListener("click", () => modal.close());
 }
 
+// ---- Another writer's profile ----
+let shownPerson = null;
+let shownAward = null;
+let personBack = null;
+let shownBook = null;
+
+async function openPerson(id, back) {
+  const from = document.body.dataset.view;
+  let person;
+  try {
+    person = (await apiRequest("public_profile", { id })).person;
+  } catch (err) {
+    showToast(err.message === "API_UNAVAILABLE" ? "ارتباط برقرار نشد. کمی بعد دوباره امتحان کن." : err.message);
+    return;
+  }
+  // The room may have moved on (a new round, a closed room) while this was loading.
+  if (document.body.dataset.view !== from) return;
+  if (from === "arena") {
+    if (!resultModal.open) return;
+    resultModal.close();
+  }
+  shownPerson = person;
+  shownAward = null;
+  personBack = back;
+  renderPerson();
+  showView("person");
+}
+
+const localNumber = (n) => new Intl.NumberFormat(currentLang === "en" ? "en-US" : "fa-IR", { useGrouping: false }).format(Number(n) || 0);
+
+function renderPerson() {
+  const p = shownPerson;
+  if (!p) return;
+  document.getElementById("person-avatar").textContent = p.avatar || "✍️";
+  document.getElementById("person-name").textContent = p.name;
+  document.getElementById("person-bio").textContent = p.bio || "";
+  document.getElementById("person-locked").hidden = !p.private;
+  document.getElementById("person-shelves").hidden = p.private;
+  const awards = ACHIEVEMENTS.filter((a) => (p.awards || []).includes(a.id));
+  const books = p.books || [];
+  document.getElementById("person-award-count").textContent = awards.length ? `${localNumber(awards.length)} جایزه` : "";
+  document.getElementById("person-book-count").textContent = books.length ? `${localNumber(books.length)} کتاب` : "";
+
+  const awardShelf = document.getElementById("person-awards");
+  const about = document.getElementById("person-award-about");
+  awardShelf.innerHTML = "";
+  about.textContent = awards.length ? "" : "هنوز جایزه‌ای نگرفته است.";
+  awardShelf.hidden = !awards.length;
+  const pick = (award) => {
+    shownAward = award.id;
+    [...awardShelf.children].forEach((el) => el.setAttribute("aria-pressed", String(el.dataset.award === award.id)));
+    about.textContent = award.about;
+  };
+  for (const award of awards) {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "award";
+    el.dataset.award = award.id;
+    el.innerHTML = `<span class="award-medal" aria-hidden="true">${award.icon}</span><span class="award-name">${award.title}</span>`;
+    el.addEventListener("click", () => pick(award));
+    awardShelf.appendChild(el);
+  }
+  if (awards.length) pick(awards.find((a) => a.id === shownAward) || awards[0]);
+
+  const bookShelf = document.getElementById("person-books");
+  bookShelf.innerHTML = "";
+  bookShelf.classList.toggle("is-empty", !books.length);
+  if (!books.length) bookShelf.textContent = "هنوز کتابی منتشر نکرده است.";
+  for (const book of books) {
+    const words = Number(book.word_count) || 0;
+    const slot = document.createElement("div");
+    slot.className = "book-slot";
+    // Colour and height follow the book's number, so a book always looks the same.
+    slot.innerHTML = `
+      <button type="button" class="book book-${Number(book.id) % 4}" style="--h:${184 + (Number(book.id) * 7) % 5 * 7}px;--loops:${Math.max(1, Math.min(5, Math.round(words / 200)))}">
+        <span class="book-title" dir="auto"></span>
+        <span class="book-foot"><i class="book-line"></i><span><span>${localNumber(words)} کلمه</span><span class="book-likes"></span></span></span>
+      </button>`;
+    slot.querySelector(".book-title").textContent = book.title;
+    slot.querySelector(".book-likes").textContent = `♥ ${localNumber(book.likes)}`;
+    slot.querySelector("button").addEventListener("click", () => openBook(book));
+    bookShelf.appendChild(slot);
+  }
+}
+
+const bookModal = document.getElementById("book-modal");
+
+async function openBook(book) {
+  let res;
+  try {
+    res = await apiRequest("profile_book", { id: Number(book.id) });
+  } catch (err) {
+    showToast(err.message === "API_UNAVAILABLE" ? "ارتباط برقرار نشد. کمی بعد دوباره امتحان کن." : err.message);
+    return;
+  }
+  if (viewPerson.hidden) return;
+  shownBook = book;
+  book.likes = res.likes;
+  const meta = document.getElementById("book-modal-meta");
+  meta.innerHTML = "";
+  for (const text of [`${localNumber(book.word_count)} کلمه`, book.topic && book.topic !== book.title ? `${I18N[currentLang].topic_label}: ${book.topic}` : ""]) {
+    if (!text) continue;
+    const span = document.createElement("span");
+    span.textContent = text;
+    meta.appendChild(span);
+  }
+  document.getElementById("book-modal-title").textContent = book.title;
+  document.getElementById("book-modal-text").textContent = plainStory(res.content);
+  const like = document.getElementById("book-like-btn");
+  like.querySelector("span").textContent = localNumber(book.likes);
+  like.classList.toggle("is-liked", Boolean(book.liked));
+  if (!bookModal.open) bookModal.showModal();
+  bookModal.scrollTop = 0;
+}
+
+document.getElementById("book-like-btn").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const book = shownBook;
+  if (!book || book.liked) return;
+  try {
+    book.likes = (await apiRequest("like_story", { id: Number(book.id) })).likes;
+    book.liked = true;
+    renderPerson();
+    if (shownBook !== book) return;
+    btn.querySelector("span").textContent = localNumber(book.likes);
+    btn.classList.add("is-liked");
+    playSound("alert");
+  } catch {}
+});
+document.getElementById("book-close-btn").addEventListener("click", () => bookModal.close());
+
+document.getElementById("person-back-btn").addEventListener("click", () => {
+  const back = personBack;
+  personBack = null;
+  if (back) back();
+  else showView("lobby");
+});
+
 document.getElementById("gallery-nav-btn")?.addEventListener("click", () => {
   showView("gallery");
   loadGalleryView();
@@ -4128,6 +4318,27 @@ document.getElementById("gallery-back-btn")?.addEventListener("click", () => {
 // Only exact phrases and known patterns change; what people type (stories, chat, names) is left alone.
 const EN_TEXT = Object.fromEntries(`
 پایان مسابقه هم‌نوشت|Race over
+بازگشت|Back
+پروفایل خصوصی|Private profile
+دیگران فقط آواتار، نام و معرفی کوتاهت را می‌بینند|Others see only your picture, name and short bio
+پروفایلت خصوصی شد.|Your profile is now private.
+پروفایلت برای همه باز شد.|Your profile is open to everyone.
+این صفحه شخصی است|This page is private
+کتابخانهٔ جوایز|Awards shelf
+کتاب‌های منتشرشده|Published books
+هنوز جایزه‌ای نگرفته است.|No awards yet.
+هنوز کتابی منتشر نکرده است.|No published books yet.
+این پروفایل پیدا نشد.|This profile was not found.
+این کتاب دیگر در گالری نیست.|This book is no longer in the gallery.
+لایک|Like
+پروفایل نویسندگی‌اش را ساخت|Created a writer profile
+حداقل ۱۰۰ کلمه در مجموع نوشت|Wrote at least 100 words in total
+۵۰۰ کلمه یا بیشتر در یک کتاب نوشت|Wrote 500 words or more in one book
+برندهٔ یک مسابقه شد|Won a race
+کتابی با حداقل ۳ فصل نوشت|Wrote a book with at least 3 chapters
+مجموع کلمه‌هایش به ۲۰۰۰ رسید|Reached 2000 words in total
+مسابقه‌ای با زمان ۱ ساعت یا بیشتر ساخت|Hosted a race of an hour or longer
+به ۱۰۰٪ هدف کلمات یک مسابقه رسید|Reached the full word goal in a race
 نتیجه مسابقه|Results
 🔄 مسابقه دوباره!|🔄 Race again!
 🌐 انتشار در گالری|🌐 Publish to gallery
@@ -4434,6 +4645,8 @@ const EN_PATTERNS = [
   [/^و (\d+) نفر دیگر$/, (m, n) => `and ${n} more`],
   [/^(\d+) نفر که نامشان ثبت نشده$/, (m, n) => `${n} without a saved name`],
   [/^([۰-۹0-9]+) (کلمه)$/, "$1 words"],
+  [/^([۰-۹0-9]+) جایزه$/, (m, n) => `${n} ${n === "1" ? "award" : "awards"}`],
+  [/^([۰-۹0-9]+) کتاب$/, (m, n) => `${n} ${n === "1" ? "book" : "books"}`],
   [/^([۰-۹0-9]+) دقیقه$/, "$1 min"],
   [/^([۰-۹0-9]+) ساعت$/, "$1 h"],
   [/^([۰-۹0-9]+) روز$/, "$1 days"],
@@ -4479,7 +4692,7 @@ function toEnglish(text) {
   return out === undefined ? text : text.replace(key, () => out);
 }
 
-const EN_SKIP = "textarea, script, .chat-log, #chat-log, .showcase-full, .gallery-story-body";
+const EN_SKIP = "textarea, script, .chat-log, #chat-log, .showcase-full, .gallery-story-body, .book-text, #person-name, #person-bio";
 const EN_ATTRS = ["title", "placeholder", "aria-label"];
 const faOriginals = new Map(); // node -> what it said before translating
 

@@ -10,10 +10,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=45">
+  <link rel="stylesheet" href="styles.css?v=46">
   <script src="peerjs.min.js?v=1.5.4" defer></script>
   <script src="book-pdf.js?v=1" defer></script>
-  <script src="app.js?v=46" defer></script>
+  <script src="app.js?v=47" defer></script>
 </head>
 <body data-view="lobby" data-auth="guest">
   <header class="site-header">
@@ -438,6 +438,11 @@
               <button type="submit" class="btn btn-primary">ذخیره تغییرات پروفایل</button>
               <button type="button" id="profile-logout-btn" class="btn btn-outline">خروج از حساب کاربری</button>
             </form>
+
+            <label class="private-toggle" id="profile-private-field" hidden>
+              <input type="checkbox" id="profile-private">
+              <span><strong>پروفایل خصوصی</strong><small>دیگران فقط آواتار، نام و معرفی کوتاهت را می‌بینند</small></span>
+            </label>
           </div>
 
           <!-- Stats & Achievements -->
@@ -486,6 +491,36 @@
             <span class="hint">هر اتاقی که بسازی یا وارد شوی اینجا ذخیره می‌شود</span>
           </div>
           <div id="history-list" class="history-list"></div>
+        </div>
+      </div>
+    </section>
+    <!-- ANOTHER WRITER'S PUBLIC PROFILE -->
+    <section id="view-person" class="view" hidden>
+      <div class="person-hero">
+        <div class="container person-container">
+          <button type="button" id="person-back-btn" class="btn person-back">بازگشت</button>
+          <div class="person-head">
+            <div class="person-avatar" id="person-avatar" aria-hidden="true">✍️</div>
+            <h1 id="person-name" dir="auto"></h1>
+            <p id="person-bio" dir="auto"></p>
+          </div>
+        </div>
+      </div>
+      <div class="container person-container">
+        <div id="person-locked" class="person-locked" hidden>
+          <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10.5" rx="2.5"/><path d="M8 10.500V7a4 4 0 0 1 8 0v3.500M12 14.800v2.400"/></svg>
+          <h2>این صفحه شخصی است</h2>
+        </div>
+        <div id="person-shelves">
+          <section>
+            <div class="shelf-head"><h2>کتابخانهٔ جوایز</h2><span id="person-award-count"></span></div>
+            <div id="person-awards" class="award-shelf"></div>
+            <p id="person-award-about" class="award-about" aria-live="polite"></p>
+          </section>
+          <section>
+            <div class="shelf-head"><h2>کتاب‌های منتشرشده</h2><span id="person-book-count"></span></div>
+            <div id="person-books" class="book-shelf"></div>
+          </section>
         </div>
       </div>
     </section>
@@ -573,6 +608,19 @@
       <p id="likers-more" class="result-subtitle"></p>
       <div class="modal-actions">
         <button type="button" id="likers-close-btn" class="btn btn-outline">بستن</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- One book from a public profile -->
+  <dialog id="book-modal" class="modal book-modal" aria-labelledby="book-modal-title">
+    <div class="modal-inner">
+      <h2 id="book-modal-title" dir="auto"></h2>
+      <p id="book-modal-meta" class="book-meta"></p>
+      <p id="book-modal-text" class="book-text" dir="auto"></p>
+      <div class="modal-actions">
+        <button type="button" id="book-like-btn" class="btn btn-outline" aria-label="لایک">❤️ <span></span></button>
+        <button type="button" id="book-close-btn" class="btn btn-outline">بستن</button>
       </div>
     </div>
   </dialog>
