@@ -1,6 +1,8 @@
 name: SSL certificate check
 
-# The host renews the certificate by itself (cPanel AutoSSL, about 29 days before it expires).
+# parsabanitaba.ir renews by itself (cPanel AutoSSL, about 29 days before it expires).
+# hamnevesht.ir does NOT (AutoSSL's HTTP check fails there): it is a Parspack free 3-month certificate,
+# renewed by hand (Parspack order + DNS TXT + cPanel install).
 # This job only watches: if the live certificate has too few days left, is broken, or cannot be read,
 # it opens an issue assigned to the repository owner, and closes it once the certificate is fine again.
 
@@ -32,11 +34,11 @@ jobs:
         run: |
           ok=true
           report=""
-          for host in parsabanitaba.ir www.parsabanitaba.ir; do
+          for host in parsabanitaba.ir www.parsabanitaba.ir hamnevesht.ir www.hamnevesht.ir; do
             line=""
             for try in 1 2 3 4; do
               # -verify_return_error makes an expired, untrusted or wrong-name certificate fail
-              if out=$(timeout 30 openssl s_client -connect parsabanitaba.ir:443 -servername "$host" -verify_hostname "$host" -verify_return_error </dev/null 2>&1); then
+              if out=$(timeout 30 openssl s_client -connect "$host":443 -servername "$host" -verify_hostname "$host" -verify_return_error </dev/null 2>&1); then
                 end=$(openssl x509 -noout -enddate <<<"$out" | cut -d= -f2)
                 days=$(( ($(date -d "$end" +%s) - $(date +%s)) / 86400 ))
                 line="$host: $days days left (until $end)"
@@ -65,12 +67,12 @@ jobs:
           OK: ${{ steps.cert.outputs.ok }}
           REPORT: ${{ steps.cert.outputs.report }}
         run: |
-          title='SSL certificate of parsabanitaba.ir needs attention'
+          title='SSL certificate needs attention'
           number=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
           if [ "$OK" = true ]; then
             [ -z "$number" ] || gh issue close "$number" --comment "The certificate is fine again."$'\n\n'"$REPORT"
           elif [ -z "$number" ]; then
-            body="The daily check found a problem:"$'\n\n'"$REPORT"$'\n'"The host should have renewed the certificate by itself. Open cPanel > SSL/TLS Certificates > Status, or order a new free certificate in Parspack and install it."
+            body="The daily check found a problem:"$'\n\n'"$REPORT"$'\n'"parsabanitaba.ir should have renewed by itself: open cPanel > SSL/TLS Certificates > Status. hamnevesht.ir is renewed by hand: order a new free certificate in Parspack (DNS TXT check) and install it in cPanel > SSL/TLS > Install."
             gh issue create --title "$title" --assignee "$OWNER" --body "$body"
           fi
           [ "$OK" = true ]
