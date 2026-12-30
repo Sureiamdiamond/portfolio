@@ -7,6 +7,10 @@ RewriteCond %{HTTPS} off [OR]
 RewriteCond %{HTTP_HOST} ^www\. [NC]
 RewriteRule ^(.*)$ https://parsabanitaba.ir/$1 [R=301,L,QSA]
 
+# Hamnevesht moved to its own domain (hamnevesht.ir); hamnevesht/.htaccess sends the rest of the old paths there
+RewriteCond %{HTTP_HOST} ^(www\.)?parsabanitaba\.ir$ [NC]
+RewriteRule ^hamnevesht$ https://hamnevesht.ir/ [R=301,L,QSA]
+
 # Security headers. The pages use inline scripts and styles, so the policy allows them, and it allows no other outside source except Google Fonts.
 <IfModule mod_headers.c>
   Header always set X-Content-Type-Options "nosniff"
@@ -17,8 +21,10 @@ RewriteRule ^(.*)$ https://parsabanitaba.ir/$1 [R=301,L,QSA]
   Header always set X-Permitted-Cross-Domain-Policies "none"
   Header always set Strict-Transport-Security "max-age=15552000" env=HTTPS
   Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
-  # Only the live writing race in /hamnevesht/ may also reach the PeerJS server that connects its players
+  # Only the live writing race (hamnevesht.ir, formerly /hamnevesht/) may also reach the PeerJS server that connects its players
   SetEnvIf Request_URI "^/hamnevesht(/|$)" HAMNEVESHT
+  # On its own domain the race is served from the site root, so the domain also marks it
+  SetEnvIfNoCase Host "^(www\.)?hamnevesht\.ir$" HAMNEVESHT
   Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" env=HAMNEVESHT
 </IfModule>
 
