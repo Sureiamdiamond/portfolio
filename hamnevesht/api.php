@@ -197,15 +197,13 @@ function cleanEmail($value): ?string {
 
 function resetMailFrom(): string {
   if (defined('MAIL_FROM')) return MAIL_FROM;
-  // Mail from an address with no mailbox never arrives from this host. The hosting account's own
-  // mailbox (named after the account that owns this file) does.
-  $owner = get_current_user();
-  return (preg_match('/^[a-z0-9]+$/', $owner) && $owner !== 'root' ? $owner : 'noreply') . '@parsabanitaba.ir';
+  // A real mailbox on the host: mail from an address without one never arrived.
+  return 'noreply@hamnevesht.ir';
 }
 
 function sendResetMail(string $to, string $username, string $token): bool {
   // Fixed address, never the request's Host header. The token sits after # so it stays out of server logs.
-  $base = defined('SITE_URL') ? SITE_URL : 'https://parsabanitaba.ir/hamnevesht/';
+  $base = defined('SITE_URL') ? SITE_URL : 'https://hamnevesht.ir/';
   $link = $base . '#reset=' . $token;
   // Usernames are free text: only a plain word may appear in a mail we send.
   $who = preg_match('/^[\p{L}\p{N}_-]{1,40}$/u', $username) ? $username : '';
@@ -341,7 +339,7 @@ function sendViaLocalSmtp(string $from, string $to, string $raw, string $server 
     return '';
   };
   $body = preg_replace('/^\./m', '..', rtrim($raw, "\r\n"));
-  $steps = [[null, '220'], ['EHLO parsabanitaba.ir', '250'], ["MAIL FROM:<{$from}>", '250'], ["RCPT TO:<{$to}>", '25'], ['DATA', '354'], [$body . "\r\n.", '250']];
+  $steps = [[null, '220'], ['EHLO hamnevesht.ir', '250'], ["MAIL FROM:<{$from}>", '250'], ["RCPT TO:<{$to}>", '25'], ['DATA', '354'], [$body . "\r\n.", '250']];
   foreach ($steps as [$line, $want]) {
     $bad = $say($line, $want);
     if ($bad !== '') { fclose($socket); return substr($bad, 0, 200); }
