@@ -2608,3 +2608,114 @@ function run_rtl_radar_text_v42_migration(PDO $pdo): void {
     ]);
     $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . RTL_RADAR_TEXT_V42_MIGRATION . "', '1')");
 }
+
+const HAMNEVESHT_PROJECT_V43_MIGRATION = 'migration_hamnevesht_project_v43';
+
+const HAMNEVESHT_MAIN_DART = <<<'DART'
+import 'package:flutter/material.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+
+void main() {
+  runApp(const HamneveshtApp());
+}
+
+class HamneveshtApp extends StatelessWidget {
+  const HamneveshtApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Hamnevesht',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(colorSchemeSeed: const Color(0xFF0052FF), useMaterial3: true),
+      home: const HamneveshtPage(),
+    );
+  }
+}
+
+class HamneveshtPage extends StatefulWidget {
+  const HamneveshtPage({super.key});
+
+  @override
+  State<HamneveshtPage> createState() => _HamneveshtPageState();
+}
+
+class _HamneveshtPageState extends State<HamneveshtPage> {
+  static final Uri _appUrl = Uri.parse('https://hamnevesht.ir/');
+  late final WebViewController _controller;
+  double _progress = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onProgress: (progress) => setState(() => _progress = progress / 100),
+        ),
+      )
+      ..loadRequest(_appUrl);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Hamnevesht'),
+        actions: [
+          IconButton(
+            tooltip: 'Reload',
+            icon: const Icon(Icons.refresh),
+            onPressed: () => _controller.reload(),
+          ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(2),
+          child: _progress < 1
+              ? LinearProgressIndicator(value: _progress, minHeight: 2)
+              : const SizedBox(height: 2),
+        ),
+      ),
+      body: WebViewWidget(controller: _controller),
+    );
+  }
+}
+DART;
+
+/** Hamnevesht (hamnevesht.ir): Parsa's group book-writing race web app, added as a project card with a WebView main.dart for the IDE view. */
+function run_hamnevesht_project_v43_migration(PDO $pdo): void {
+    if ($pdo->query("SELECT 1 FROM profile WHERE k = '" . HAMNEVESHT_PROJECT_V43_MIGRATION . "'")->fetchColumn()) {
+        return;
+    }
+    $find = $pdo->prepare('SELECT id FROM projects WHERE LOWER(TRIM(title)) = ?');
+    $find->execute(['hamnevesht']);
+    $id = $find->fetchColumn();
+    if ($id === false) {
+        $sort = (int) $pdo->query('SELECT COALESCE(MAX(sort), 0) + 1 FROM projects')->fetchColumn();
+        $insert = $pdo->prepare('INSERT INTO projects (title, title_fa, kind, summary, summary_fa, tags, url, github_url, icon, extra_links, subtitle, subtitle_fa, sort)
+            VALUES (:title, :title_fa, :kind, :summary, :summary_fa, :tags, :url, :github_url, :icon, :extra_links, :subtitle, :subtitle_fa, :sort)');
+        $insert->execute([
+            'title' => 'Hamnevesht',
+            'title_fa' => 'هم‌نوشت',
+            'kind' => 'work',
+            'summary' => "Hamnevesht is a live writing race on the web, in Persian and English. Open a room for 2 to 4 friends, pick a topic (a ready one, the random wheel or your own) and a time, and everyone writes at the same time while each writer's word count and status update live. There are three kinds of race: a story of 150 to 4000 words split into chapters, a research paper of 3400 to 4600 words with citation and formula tools, and a tiny story of exactly 3 to 10 words. When time is up, writers read each other's work and vote, publish their stories to a public gallery with likes and a leaderboard, earn badges, and download their book as a PDF. Rooms connect peer to peer over WebRTC (PeerJS); accounts with verified email, race history and the gallery run on a PHP and MySQL API. It has dark and light themes and a solo practice mode without an account.",
+            'summary_fa' => "هم‌نوشت یک مسابقهٔ زندهٔ نوشتن روی وب است، به فارسی و انگلیسی. برای ۲ تا ۴ نفر اتاق می‌سازید، یک موضوع (آماده، از گردونهٔ تصادفی یا موضوع خودتان) و زمان را انتخاب می‌کنید و همه هم‌زمان می‌نویسند، در حالی که تعداد کلمات و وضعیت هر نویسنده لحظه‌ای به‌روز می‌شود. سه جور مسابقه دارد: داستان ۱۵۰ تا ۴۰۰۰ کلمه‌ای که فصل‌بندی می‌شود، مقالهٔ پژوهشی ۳۴۰۰ تا ۴۶۰۰ کلمه‌ای با ابزار ارجاع و فرمول، و داستانک دقیقاً ۳ تا ۱۰ کلمه‌ای. وقتی زمان تمام شد، نویسنده‌ها نوشته‌های هم را می‌خوانند و رأی می‌دهند، داستانشان را در گالری عمومی با لایک و جدول برترین نویسندگان منتشر می‌کنند، نشان می‌گیرند و کتابشان را PDF دانلود می‌کنند. اتصال اتاق‌ها همتا به همتا با WebRTC (PeerJS) است و حساب کاربری با ایمیل تأییدشده، تاریخچهٔ مسابقه‌ها و گالری روی یک API با PHP و MySQL کار می‌کنند. تم تیره و روشن و حالت تمرین تنها بدون حساب هم دارد.",
+            'tags' => 'JavaScript, WebRTC, PeerJS, PHP, MySQL',
+            'url' => 'https://hamnevesht.ir/',
+            'github_url' => 'https://github.com/Sureiamdiamond/Hamnevesht',
+            'icon' => 'assets/img/projects/hamnevesht-icon.png',
+            'extra_links' => '[]',
+            'subtitle' => 'Web app',
+            'subtitle_fa' => 'وب‌اپ',
+            'sort' => $sort,
+        ]);
+        $id = $pdo->lastInsertId();
+    }
+    $hasMain = $pdo->prepare("SELECT 1 FROM project_files WHERE project_id = ? AND path = 'main.dart'");
+    $hasMain->execute([$id]);
+    if (!$hasMain->fetchColumn()) {
+        $pdo->prepare("INSERT INTO project_files (project_id, path, content) VALUES (?, 'main.dart', ?)")->execute([$id, HAMNEVESHT_MAIN_DART]);
+    }
+    $pdo->exec("INSERT INTO profile (k, v) VALUES ('" . HAMNEVESHT_PROJECT_V43_MIGRATION . "', '1')");
+}

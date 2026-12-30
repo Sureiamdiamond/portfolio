@@ -168,6 +168,7 @@ function db(): PDO {
     run_rtl_radar_subtitle_v40_migration($pdo);
     run_resumes_v41_migration($pdo);
     run_rtl_radar_text_v42_migration($pdo);
+    run_hamnevesht_project_v43_migration($pdo);
     return $pdo;
 }
 
