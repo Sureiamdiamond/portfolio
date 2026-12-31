@@ -17,7 +17,7 @@ const ACHIEVEMENTS = [
   { id: "chapters_3", icon: "📑", title: "فصل‌ساز", desc: "کتابی با حداقل ۳ فصل نوشتی", about: "کتابی با حداقل ۳ فصل نوشت", check: (_, h) => h.some((r) => (r.chapters?.length || 0) >= 3) },
   { id: "words_2000", icon: "🔥", title: "نویسنده پرکار", desc: "مجموع کلماتت به ۲۰۰۰ کلمه رسید", about: "مجموع کلمه‌هایش به ۲۰۰۰ رسید", check: (_, h) => sumHistoryWords(h) >= 2000 },
   { id: "marathon", icon: "🌙", title: "ماراتن نویسندگی", desc: "مسابقه‌ای با زمان ۱ ساعت یا بیشتر ساختی", about: "مسابقه‌ای با زمان ۱ ساعت یا بیشتر ساخت", check: (_, h) => h.some((r) => (r.durationMin || 0) >= 60) },
-  { id: "goal_hit", icon: "🎯", title: "هدف‌زن", desc: "به ۱۰۰٪ هدف کلمات یک مسابقه رسیدی", about: "به ۱۰۰٪ هدف کلمات یک مسابقه رسید", check: (_, h) => h.some((r) => (r.myWords || 0) >= (r.wordGoal || 500)) }
+  { id: "goal_hit", icon: "🎯", title: "هدف‌زن", desc: "به سقف کلمهٔ یک مسابقه رسیدی", about: "به سقف کلمهٔ یک مسابقه رسید", check: (_, h) => h.some((r) => (r.myWords || 0) >= (r.wordGoal || 500)) }
 ];
 
 const STORAGE = {
@@ -126,9 +126,8 @@ const state = {
   players: [], // [{ id, name, avatar, words, isTyping, isHost, connected }]
   selectedTopic: TOPICS[0].title,
   wordGoal: 500,
-  durationMin: 15,
-  writingMode: "story", // "story" | "scientific" | "micro"
-  microWords: 6,
+  durationMin: 60,
+  rule: "", // what the host asks everyone to write; empty means anything
   matchStarted: false,
   endTime: null,
   remainingSec: 15 * 60,
@@ -411,7 +410,7 @@ function countWords(text) {
 function getTotalWords() {
   const total = state.chapters.reduce((sum, ch) => sum + countWords(ch.content), 0);
   // The paper template's headings and hints aren't something the writer wrote
-  const given = state.writingMode === "scientific" ? countWords(SCIENTIFIC_TEMPLATE) : 0;
+  const given = state.rule === PAPER_RULE ? countWords(SCIENTIFIC_TEMPLATE) : 0;
   return Math.max(0, total - given);
 }
 
@@ -559,7 +558,6 @@ function syncProfileHeaderAndInputs() {
   const userActions = document.getElementById("auth-user-actions");
   const navAvatar = document.getElementById("nav-avatar");
   const navName = document.getElementById("nav-profile-name");
-  const authGate = document.getElementById("lobby-auth-gate");
   const lobbyCards = document.getElementById("lobby-cards");
   const resumeBanner = document.getElementById("resume-banner");
   document.body.dataset.auth = profile && profile.name ? "user" : "guest";
@@ -567,7 +565,6 @@ function syncProfileHeaderAndInputs() {
   if (profile && profile.name) {
     if (guestActions) { guestActions.hidden = true; guestActions.style.display = "none"; }
     if (userActions) { userActions.hidden = false; userActions.style.display = "flex"; }
-    if (authGate) { authGate.hidden = true; authGate.style.display = "none"; }
     if (lobbyCards) { lobbyCards.hidden = false; lobbyCards.style.display = ""; }
     navAvatar.textContent = profile.avatar || "✍️";
     navName.textContent = profile.name;
@@ -576,7 +573,6 @@ function syncProfileHeaderAndInputs() {
   } else {
     if (guestActions) { guestActions.hidden = false; guestActions.style.display = "flex"; }
     if (userActions) { userActions.hidden = true; userActions.style.display = "none"; }
-    if (authGate) { authGate.hidden = false; authGate.style.display = ""; }
     if (lobbyCards) { lobbyCards.hidden = true; lobbyCards.style.display = "none"; }
     if (resumeBanner) { resumeBanner.hidden = true; resumeBanner.style.display = "none"; }
   }
@@ -786,8 +782,7 @@ function saveRoomSession(statusOverride) {
       activeChapterId: state.activeChapterId,
       myWords: getTotalWords(),
       oppWords: state.oppWords,
-      writingMode: state.writingMode,
-      microWords: state.microWords,
+      rule: state.rule,
       maxPlayers: state.maxPlayers,
       winnerId: state.winnerId,
       myDone: state.myDone,
@@ -1062,8 +1057,7 @@ function broadcastRoomSync() {
     topic: state.selectedTopic,
     wordGoal: state.wordGoal,
     durationMin: state.durationMin,
-    writingMode: state.writingMode,
-    microWords: state.microWords,
+    rule: state.rule,
     maxPlayers: state.maxPlayers,
     matchStarted: state.matchStarted,
     endTime: state.endTime,
@@ -1094,11 +1088,10 @@ function resumeSavedRoom(code, newName) {
   state.maxPlayers = saved.maxPlayers || 4;
   state.selectedTopic = saved.selectedTopic || TOPICS[0].title;
   state.wordGoal = saved.wordGoal || 500;
-  state.writingMode = saved.writingMode || state.writingMode;
-  state.microWords = saved.microWords || state.microWords;
+  state.rule = saved.rule ?? ({ micro: TINY_RULE, scientific: PAPER_RULE }[saved.writingMode] || "");
   state.winnerId = saved.winnerId || null;
   state.winnerShown = state.winnerId;
-  state.durationMin = saved.durationMin || 15;
+  state.durationMin = saved.durationMin || 60;
   state.matchStarted = Boolean(saved.matchStarted);
   state.endTime = saved.endTime || null;
   state.bookTitle = saved.bookTitle || state.selectedTopic;
@@ -1130,8 +1123,6 @@ function resumeSavedRoom(code, newName) {
   } else {
     enterRoomUI();
     document.getElementById("setting-max-players").value = String(state.maxPlayers);
-    document.getElementById("setting-word-goal").value = String(state.wordGoal);
-    document.getElementById("setting-duration").value = String(state.durationMin);
     showToast(`به اتاق ${state.roomCode} برگشتی!`);
   }
   return true;
@@ -1205,6 +1196,7 @@ function cleanupNetwork() {
 // Create Room (Host)
 document.getElementById("create-room-form").addEventListener("submit", (e) => {
   e.preventDefault();
+  if (!site.rooms) { showToast("ساخت اتاق فعلاً بسته است."); return; }
   if (!loadProfile()) {
     showToast("برای ساخت اتاق ابتدا وارد حساب کاربری خود شو.");
     openAuthModal("login");
@@ -1338,8 +1330,28 @@ function finishJoin() {
   saveRoomSession();
 }
 
+// Nothing on the site is used without an account. After signing up or in, the button they pressed goes on by itself.
+let afterAuth = null;
+function askForAccount(buttonId) {
+  if (loadProfile()) return false;
+  openAuthModal(site.signup ? "signup" : "login");
+  afterAuth = buttonId;
+  return true;
+}
+document.getElementById("auth-modal").addEventListener("close", () => {
+  const next = afterAuth;
+  afterAuth = null;
+  if (next && loadProfile()) document.getElementById(next).click();
+});
+
+document.getElementById("hero-room-btn").addEventListener("click", () => {
+  if (askForAccount("hero-room-btn")) return;
+  document.getElementById("create-room-form").requestSubmit();
+});
+
 // Demo Mode (3-Player Race: You + 2 Simulated Writers)
 document.getElementById("start-demo-btn").addEventListener("click", () => {
+  if (askForAccount("start-demo-btn")) return;
   cleanupNetwork();
   state.mode = "demo";
   state.myPlayerId = "host";
@@ -1460,10 +1472,7 @@ function handleIncomingMessage(msg) {
     case "room_sync":
       if (state.mode === "guest") {
         state.selectedTopic = msg.topic || state.selectedTopic;
-        state.wordGoal = msg.wordGoal || state.wordGoal;
-        state.durationMin = msg.durationMin || state.durationMin;
-        state.writingMode = msg.writingMode || state.writingMode;
-        state.microWords = msg.microWords || state.microWords;
+        takeSettings(msg);
         state.maxPlayers = msg.maxPlayers || state.maxPlayers;
         if (msg.endTime) state.endTime = msg.endTime;
         if (msg.matchStarted) state.winnerId = msg.winnerId || null;
@@ -1475,11 +1484,7 @@ function handleIncomingMessage(msg) {
           state.oppWords = opps.reduce((m, p) => Math.max(m, p.words || 0), 0);
         }
         document.getElementById("setting-max-players").value = String(state.maxPlayers);
-        document.getElementById("setting-word-goal").value = String(state.wordGoal);
-        document.getElementById("setting-writing-mode").value = state.writingMode;
-        document.getElementById("setting-micro-words").value = String(state.microWords);
-        applyWritingModeUI();
-        document.getElementById("setting-duration").value = String(state.durationMin);
+        renderSettings();
         saveRoomSession();
         if (msg.matchStarted && !state.matchStarted) {
           launchArena(true);
@@ -1494,10 +1499,7 @@ function handleIncomingMessage(msg) {
 
     case "start_match":
       state.selectedTopic = msg.topic || state.selectedTopic;
-      state.wordGoal = msg.wordGoal || state.wordGoal;
-      state.durationMin = msg.durationMin || state.durationMin;
-      state.writingMode = msg.writingMode || state.writingMode;
-      state.microWords = msg.microWords || state.microWords;
+      takeSettings(msg);
       state.endTime = msg.endTime || (Date.now() + state.durationMin * 60 * 1000);
       if (Array.isArray(msg.players)) state.players = msg.players;
       launchArena(false);
@@ -1545,14 +1547,14 @@ function enterRoomUI() {
   const isGuest = state.mode === "guest";
   const closeRoomBtn = document.getElementById("close-room-btn");
   if (closeRoomBtn) closeRoomBtn.hidden = isGuest;
-  document.getElementById("setting-writing-mode").disabled = isGuest;
-  document.getElementById("setting-micro-words").disabled = isGuest;
   document.getElementById("setting-max-players").disabled = isGuest;
-  document.getElementById("setting-word-goal").disabled = isGuest;
-  document.getElementById("setting-duration").disabled = isGuest;
   document.getElementById("custom-topic-input").disabled = isGuest;
   document.getElementById("apply-custom-topic-btn").disabled = isGuest;
-  applyWritingModeUI();
+  if (!isGuest) {
+    fitSettings();
+  }
+  ownValue.rule = ownValue.words = ownValue.time = false;
+  renderSettings();
   document.getElementById("topic-sync-hint").textContent = isGuest
     ? "میزبان در حال انتخاب موضوع و تنظیمات مسابقه است..."
     : "";
@@ -1658,112 +1660,174 @@ document.getElementById("setting-max-players").addEventListener("change", (e) =>
   syncRoomSettings();
 });
 
-const STANDARD_DURATIONS = [
-  { val: 10, label: "۱۰ دقیقه" },
-  { val: 15, label: "۱۵ دقیقه" },
-  { val: 30, label: "۳۰ دقیقه" },
-  { val: 45, label: "۴۵ دقیقه" },
-  { val: 60, label: "۱ ساعت" },
-  { val: 240, label: "۴ ساعت" },
-  { val: 360, label: "۶ ساعت" },
-  { val: 720, label: "۱۲ ساعت" },
-  { val: 1440, label: "۱ روز" },
-  { val: 4320, label: "۳ روز" },
-  { val: 10080, label: "۷ روز" },
-  { val: 21600, label: "۱۵ روز" }
-];
+// Room settings: a list of suggestions, plus the host's own value. Guests only read them.
+// The admin panel sets these; the server sends the real ones with "me".
+const site = {
+  ownRule: true, ownWords: true, ownTime: true, ownTopic: true, chat: true, twist: true,
+  rooms: true, solo: true, signup: true, publish: true, likes: true, maxWords: 5000, maxDays: 7
+};
+const maxMinutes = () => site.maxDays * 1440;
+// A few examples; anything else up to the ceiling is typed in. The lowest ceilings are 100 words and 1 day.
+const WORD_CHOICES = () => [100, 500, 1000].filter((n) => n <= site.maxWords);
+const TIME_CHOICES = [60, 240, 720, 1440];
+const TINY_RULE = "۳ تا ۱۰ کلمه‌ای";
+const PAPER_RULE = "مقاله علمی"; // brings the citation and formula tools
+const RULES = { free: "", tiny: TINY_RULE, memory: "خاطره", confession: "اعترافی", paper: PAPER_RULE };
+const OWN = "own";
+// The admin panel turns suggestions on and off; the server says which are on. The host can always write their own.
+let offeredRules = ["free", "tiny", "memory", "confession"];
+// Which settings the host is filling in by hand
+const ownValue = { rule: false, words: false, time: false };
 
-const MICRO_DURATIONS = [
-  { val: 10, label: "۱۰ دقیقه" },
-  { val: 20, label: "۲۰ دقیقه" },
-  { val: 30, label: "۳۰ دقیقه" }
-];
+const faDigits = (n) => String(n).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d]);
+// Persian and Arabic keyboards type their own digits
+const typedNumber = (text) => Number(text.replace(/[۰-۹٠-٩]/g, (d) => d.charCodeAt(0) & 15).replace(/\D/g, ""));
+const wordLimits = () => state.rule === TINY_RULE ? { min: 3, max: 10, choices: [3, 5, 10] } : { min: 1, max: site.maxWords, choices: WORD_CHOICES() };
+const timeUnit = (min) => [1440, 60].find((unit) => min % unit === 0) || 1;
+const timeLabel = (min) => `${faDigits(min / timeUnit(min))} ${{ 1: "دقیقه", 60: "ساعت", 1440: "روز" }[timeUnit(min)]}`;
 
-const STORY_WORD_GOALS = [
-  { val: 150, label: "۱۵۰ کلمه" },
-  { val: 250, label: "۲۵۰ کلمه" },
-  { val: 500, label: "۵۰۰ کلمه" },
-  { val: 1000, label: "۱۰۰۰ کلمه" },
-  { val: 2000, label: "۲۰۰۰ کلمه" },
-  { val: 3000, label: "۳۰۰۰ کلمه" },
-  { val: 3500, label: "۳۵۰۰ کلمه" },
-  { val: 4000, label: "۴۰۰۰ کلمه" }
-];
+function applyOfferedRules() {
+  document.querySelectorAll(".modes [data-rule]").forEach((row) => { row.hidden = row.dataset.rule === "own" ? !site.ownRule : !offeredRules.includes(row.dataset.rule); });
+  // styles.css hides what is switched off
+  document.body.dataset.off = Object.keys(site).filter((key) => site[key] === false).join(" ");
+}
 
-const SCIENTIFIC_WORD_GOALS = [
-  { val: 3400, label: "۳۴۰۰ کلمه" },
-  { val: 4000, label: "۴۰۰۰ کلمه" },
-  { val: 4600, label: "۴۶۰۰ کلمه" }
-];
+// With every suggestion off and own rules off too, anything goes.
+const ruleChoices = () => {
+  const on = Object.keys(RULES).filter((id) => offeredRules.includes(id));
+  return (on.length || site.ownRule ? on : ["free"]).map((id) => [RULES[id], RULES[id] || "آزاد"]);
+};
 
-// Kinds of writing the site offers. The admin panel can take one off; the server says which are left.
-const ALL_WRITING_MODES = ["story", "scientific", "micro"];
-let offeredModes = ALL_WRITING_MODES;
-const modeOptions = [...document.querySelectorAll("#setting-writing-mode option")];
-const MODE_TITLES = { fa: ["یک جور مسابقه", "دو جور مسابقه", "سه جور مسابقه"], en: ["One kind of race", "Two kinds of race", "Three kinds of race"] };
+// The host's room keeps to what the site allows now, also when it was made under other limits.
+function fitSettings() {
+  if (!site.ownRule && !ruleChoices().some(([value]) => value === state.rule)) setRule(ruleChoices()[0][0]);
+  const fit = (value, max, choices, own) => own ? Math.min(value, max) : choices.filter((n) => n <= value).pop() || choices[0];
+  const { max, choices } = wordLimits();
+  state.wordGoal = fit(state.wordGoal, max, choices, site.ownWords);
+  // Time is in whole hours; rooms made earlier can hold minutes
+  const hours = Math.max(1, Math.round(state.durationMin / 60)) * 60;
+  state.durationMin = fit(hours, maxMinutes(), TIME_CHOICES, site.ownTime);
+}
 
-function applyOfferedModes() {
-  ALL_WRITING_MODES.forEach((mode) => {
-    document.querySelector(`.modes [data-mode="${mode}"]`).hidden = !offeredModes.includes(mode);
+function takeSettings(msg) {
+  state.wordGoal = Number(msg.wordGoal) || state.wordGoal;
+  state.durationMin = Number(msg.durationMin) || state.durationMin;
+  if (typeof msg.rule === "string") state.rule = msg.rule.slice(0, 60);
+}
+
+// Fills one list and returns whether the host's own field should show beside it.
+function renderChoice(key, choices, current, currentLabel, ownLabel, ownAllowed) {
+  const select = document.getElementById(`setting-${key}`);
+  const isGuest = state.mode === "guest";
+  const listed = choices.some(([value]) => value === String(current));
+  const own = !isGuest && ownAllowed && (ownValue[key] || !listed);
+  const options = [...choices];
+  if (isGuest && !listed) options.push([String(current), currentLabel]);
+  if (!isGuest && ownAllowed) options.push([OWN, ownLabel]);
+  select.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+  select.value = own ? OWN : String(current);
+  select.disabled = isGuest;
+  return own;
+}
+
+function renderSettings() {
+  const rules = ruleChoices();
+  const ownRule = renderChoice("rule", rules, state.rule, state.rule, "قانون دلخواه…", site.ownRule);
+  const ruleInput = document.getElementById("custom-rule");
+  ruleInput.hidden = !ownRule;
+  if (document.activeElement !== ruleInput) ruleInput.value = state.rule;
+  document.getElementById("field-rule").classList.toggle("is-wide", ownRule || !rules.some(([value]) => value === state.rule));
+
+  const wordChoices = wordLimits().choices.map((n) => [String(n), `${faDigits(n)} کلمه`]);
+  const wordsInput = document.getElementById("custom-words");
+  wordsInput.hidden = !renderChoice("words", wordChoices, state.wordGoal, `${faDigits(state.wordGoal)} کلمه`, "عدد دلخواه…", site.ownWords);
+  wordsInput.placeholder = `تا ${faDigits(wordLimits().max)}`;
+  if (document.activeElement !== wordsInput) wordsInput.value = localNumber(state.wordGoal);
+
+  const timeChoices = TIME_CHOICES.map((min) => [String(min), timeLabel(min)]);
+  document.getElementById("custom-time").hidden = !renderChoice("time", timeChoices, state.durationMin, timeLabel(state.durationMin), "زمان دلخواه…", site.ownTime);
+  const timeInput = document.getElementById("custom-time-n");
+  const unit = document.getElementById("custom-time-unit");
+  if (document.activeElement !== timeInput && document.activeElement !== unit) {
+    unit.value = String(timeUnit(state.durationMin));
+    timeInput.value = localNumber(state.durationMin / timeUnit(state.durationMin));
+  }
+}
+
+function setRule(rule) {
+  // These two come with a word limit of their own
+  const usual = (r) => ({ [TINY_RULE]: 10, [PAPER_RULE]: 4000 })[r] || 500;
+  const before = usual(state.rule);
+  state.rule = rule;
+  if (usual(rule) !== before) {
+    state.wordGoal = usual(rule);
+    ownValue.words = false;
+    fitSettings();
+  }
+}
+
+function pickSetting(key, field, apply) {
+  document.getElementById(`setting-${key}`).addEventListener("change", (e) => {
+    ownValue[key] = e.target.value === OWN;
+    if (!ownValue[key]) apply(e.target.value);
+    else if (key === "rule") setRule("");
+    renderSettings();
+    if (ownValue[key]) {
+      const input = document.getElementById(field);
+      input.focus();
+      input.select();
+    }
+    syncRoomSettings();
   });
-  document.querySelector('[data-i18n="modes_title"]').textContent = MODE_TITLES[currentLang][offeredModes.length - 1];
+}
+pickSetting("rule", "custom-rule", setRule);
+pickSetting("words", "custom-words", (value) => { state.wordGoal = Number(value); });
+pickSetting("time", "custom-time-n", (value) => { state.durationMin = Number(value); });
+
+let settingTimer = null;
+function syncSettingsSoon() {
+  clearTimeout(settingTimer);
+  settingTimer = setTimeout(() => { if (state.roomCode && !state.matchStarted) syncRoomSettings(); }, 300);
 }
 
-// A match already under way, or one the host chose, keeps its kind even if it was taken off since.
-function syncModeChoices() {
-  const keep = state.mode === "guest" || state.matchStarted;
-  if (!keep && !offeredModes.includes(state.writingMode)) state.writingMode = offeredModes[0];
-  const select = document.getElementById("setting-writing-mode");
-  select.replaceChildren(...modeOptions.filter((o) => offeredModes.includes(o.value) || o.value === state.writingMode));
-  select.value = state.writingMode;
-}
-
-function applyWritingModeUI() {
-  syncModeChoices();
-  const mode = state.writingMode || "story";
-  const microField = document.getElementById("field-micro-words");
-  const wordGoalField = document.getElementById("field-word-goal");
-  const wordGoalSelect = document.getElementById("setting-word-goal");
-  const durationSelect = document.getElementById("setting-duration");
-  if (microField) microField.hidden = mode !== "micro";
-  if (wordGoalField) wordGoalField.hidden = mode === "micro";
-
-  if (durationSelect) {
-    const opts = mode === "micro" ? MICRO_DURATIONS : STANDARD_DURATIONS;
-    durationSelect.innerHTML = opts.map((o) => `<option value="${o.val}">${o.label}</option>`).join("");
-    if (opts.some((o) => o.val === state.durationMin)) {
-      durationSelect.value = String(state.durationMin);
-    } else {
-      state.durationMin = opts[0].val;
-      durationSelect.value = String(state.durationMin);
-    }
-  }
-
-  if (mode === "micro") {
-    state.wordGoal = state.microWords || 6;
-  } else if (wordGoalSelect) {
-    const goals = mode === "scientific" ? SCIENTIFIC_WORD_GOALS : STORY_WORD_GOALS;
-    wordGoalSelect.innerHTML = goals.map((g) => `<option value="${g.val}">${g.label}</option>`).join("");
-    if (goals.some((g) => g.val === state.wordGoal)) {
-      wordGoalSelect.value = String(state.wordGoal);
-    } else {
-      state.wordGoal = mode === "scientific" ? 4000 : 500;
-      wordGoalSelect.value = String(state.wordGoal);
-    }
-  }
-}
-
-document.getElementById("setting-writing-mode")?.addEventListener("change", (e) => {
-  state.writingMode = e.target.value;
-  applyWritingModeUI();
-  syncRoomSettings();
+document.getElementById("custom-rule").addEventListener("input", (e) => {
+  setRule(e.target.value.trim());
+  renderSettings();
+  syncSettingsSoon();
 });
 
-document.getElementById("setting-micro-words")?.addEventListener("change", (e) => {
-  state.microWords = Number(e.target.value) || 6;
-  if (state.writingMode === "micro") state.wordGoal = state.microWords;
-  syncRoomSettings();
+document.getElementById("custom-words").addEventListener("input", (e) => {
+  const { min, max } = wordLimits();
+  const typed = typedNumber(e.target.value);
+  if (typed > max) {
+    e.target.value = localNumber(max);
+    showToast(`حداکثر ${max} کلمه می‌شود گذاشت.`);
+  }
+  if (typed < min) return; // still typing
+  state.wordGoal = Math.min(typed, max);
+  syncSettingsSoon();
 });
+
+function readOwnTime() {
+  const input = document.getElementById("custom-time-n");
+  const unit = Number(document.getElementById("custom-time-unit").value);
+  const typed = typedNumber(input.value);
+  if (typed * unit > maxMinutes()) {
+    input.value = localNumber(maxMinutes() / unit);
+    showToast(`زمان حداکثر ${faDigits(site.maxDays)} روز است.`);
+  }
+  if (typed < 1) return; // still typing
+  state.durationMin = Math.min(typed * unit, maxMinutes());
+  syncSettingsSoon();
+}
+document.getElementById("custom-time-n").addEventListener("input", readOwnTime);
+document.getElementById("custom-time-unit").addEventListener("change", readOwnTime);
+
+// Leaving a field empty or too small brings back the value in use
+["custom-words", "custom-time-n"].forEach((id) => document.getElementById(id).addEventListener("blur", () => {
+  if (id === "custom-words") document.getElementById(id).value = localNumber(state.wordGoal);
+  else document.getElementById(id).value = localNumber(state.durationMin / Number(document.getElementById("custom-time-unit").value));
+}));
 
 const SCIENTIFIC_TEMPLATE = `## چکیده
 خلاصه کوتاه پژوهش، هدف و یافته اصلی...
@@ -1804,16 +1868,6 @@ document.getElementById("apply-custom-topic-btn").addEventListener("click", () =
   renderTopics();
   syncRoomSettings();
   showToast(`موضوع «${val}» انتخاب شد.`);
-});
-
-document.getElementById("setting-word-goal").addEventListener("change", (e) => {
-  state.wordGoal = Number(e.target.value);
-  syncRoomSettings();
-});
-
-document.getElementById("setting-duration").addEventListener("change", (e) => {
-  state.durationMin = Number(e.target.value);
-  syncRoomSettings();
 });
 
 document.getElementById("copy-code-btn").addEventListener("click", async () => {
@@ -1945,8 +1999,6 @@ function showAuthError(msg) {
 
 document.getElementById("open-login-btn")?.addEventListener("click", () => openAuthModal("login"));
 document.getElementById("open-signup-btn")?.addEventListener("click", () => openAuthModal("signup"));
-document.getElementById("gate-login-btn")?.addEventListener("click", () => openAuthModal("login"));
-document.getElementById("gate-signup-btn")?.addEventListener("click", () => openAuthModal("signup"));
 document.getElementById("tab-login").addEventListener("click", () => switchAuthTab("login"));
 document.getElementById("tab-signup").addEventListener("click", () => switchAuthTab("signup"));
 document.querySelectorAll(".pass-toggle").forEach((btn) => {
@@ -2460,8 +2512,7 @@ document.getElementById("start-match-btn").addEventListener("click", () => {
       topic: state.selectedTopic,
       wordGoal: state.wordGoal,
       durationMin: state.durationMin,
-      writingMode: state.writingMode,
-      microWords: state.microWords,
+      rule: state.rule,
       endTime: state.endTime,
       players: state.players
     });
@@ -2492,11 +2543,8 @@ function launchArena(isResume = false) {
     state.twistCooldownUntil = 0;
     if (state.twistCooldownTimer) { clearInterval(state.twistCooldownTimer); state.twistCooldownTimer = null; }
     state.bookTitle = state.selectedTopic;
-    const initialContent = state.writingMode === "scientific" ? SCIENTIFIC_TEMPLATE : "";
-    const initialTitle = state.writingMode === "scientific"
-      ? "مقاله علمی"
-      : (state.writingMode === "micro" ? `داستان ${state.microWords} کلمه‌ای` : "فصل اول");
-    state.chapters = [{ id: 1, title: initialTitle, content: initialContent }];
+    const isPaper = state.rule === PAPER_RULE;
+    state.chapters = [{ id: 1, title: isPaper ? PAPER_RULE : "فصل اول", content: isPaper ? SCIENTIFIC_TEMPLATE : "" }];
     state.activeChapterId = 1;
     if (state.mode === "demo") restoreSoloDraft();
     state.players.forEach((p) => { p.words = 0; p.isTyping = false; p.isDone = false; });
@@ -2505,15 +2553,15 @@ function launchArena(isResume = false) {
     state.notified90Pct = pctNow >= 90;
     state.notified100Pct = pctNow >= 100;
   }
-  if (state.writingMode === "micro") state.wordGoal = state.microWords || 6;
-  const acadBar = document.getElementById("academic-toolbar");
-  if (acadBar) acadBar.hidden = state.writingMode !== "scientific";
   updateTwistButton();
 
   if (isResume) saveRoomSession();
   else saveRoomSession("active");
   showView("arena");
   document.getElementById("arena-topic-title").textContent = state.selectedTopic;
+  document.getElementById("academic-toolbar").hidden = state.rule !== PAPER_RULE;
+  document.getElementById("arena-rule").hidden = !state.rule;
+  document.getElementById("arena-rule-text").textContent = state.rule;
   document.getElementById("stat-goal").textContent = String(state.wordGoal);
   document.getElementById("book-title-input").value = state.bookTitle;
 
@@ -2588,8 +2636,8 @@ function startDemoOpponent() {
     for (const bot of bots) {
       if (Math.random() < 0.3) bot._burst = !bot._burst;
       bot.isTyping = bot._burst;
-      if (bot._burst && bot.words < state.wordGoal + 80) {
-        bot.words += Math.floor(Math.random() * 4) + 1;
+      if (bot._burst && bot.words < state.wordGoal) {
+        bot.words = Math.min(state.wordGoal, bot.words + Math.floor(Math.random() * 4) + 1);
       }
     }
     updateOpponentUI();
@@ -2710,12 +2758,10 @@ chapterTitleEl.addEventListener("input", () => {
   }));
 });
 
-// A word-count story has a hard limit: text that would add a word beyond it never goes in.
+// The host's word limit holds for everyone, the host too: text that would add a word beyond it never goes in.
 function overWordLimit(ch, next) {
-  if (state.writingMode !== "micro") return false;
-  const limit = state.microWords || 6;
   const added = countWords(next) - countWords(ch.content);
-  return added > 0 && getTotalWords() + added > limit;
+  return added > 0 && getTotalWords() + added > state.wordGoal;
 }
 
 editorEl.addEventListener("input", () => {
@@ -2724,7 +2770,7 @@ editorEl.addEventListener("input", () => {
     const caret = Math.max(0, editorEl.selectionStart - (editorEl.value.length - ch.content.length));
     editorEl.value = ch.content;
     editorEl.setSelectionRange(caret, caret);
-    showToast(`سقف این داستان ${state.microWords || 6} کلمه است.`);
+    showToast(`سقف این مسابقه ${state.wordGoal} کلمه است.`);
     return;
   }
   ch.content = editorEl.value;
@@ -2778,38 +2824,18 @@ function updateEditorStats() {
   document.getElementById("stat-paras").textContent = String(paras);
   document.getElementById("stat-readtime").textContent = state.myWords === 0 ? "0" : String(readMin);
 
-  const microBar = document.getElementById("micro-limit-bar");
-  if (microBar) {
-    if (state.writingMode === "micro") {
-      const limit = state.microWords || 6;
-      microBar.hidden = false;
-      microBar.classList.remove("ok", "over");
-      if (state.myWords > limit) {
-        microBar.classList.add("over");
-        microBar.textContent = `⚠️ از سقف ${limit} کلمه رد شدی! (${state.myWords} / ${limit} کلمه) — ${state.myWords - limit} کلمه کم کن.`;
-      } else if (state.myWords === limit) {
-        microBar.classList.add("ok");
-        microBar.textContent = `✅ دقیقاً ${limit} کلمه نوشتی! عالیه!`;
-      } else {
-        microBar.textContent = `⚡ چالش داستان کلمه‌ای: ${state.myWords} / ${limit} کلمه (${limit - state.myWords} کلمه دیگر بنویس)`;
-      }
-    } else {
-      microBar.hidden = true;
-    }
-  }
-
-  if (state.matchStarted && state.wordGoal > 0 && state.writingMode !== "micro") {
+  if (state.matchStarted && state.wordGoal > 0) {
     const remaining = state.wordGoal - state.myWords;
     const pct = (state.myWords / state.wordGoal) * 100;
     if (pct >= 100 && !state.notified100Pct) {
       state.notified100Pct = true;
       state.notified90Pct = true;
       playSound("win");
-      showToast(`🎉 آفرین! به هدف ${state.wordGoal} کلمه رسیدی!`);
+      showToast(`🎉 آفرین! به سقف ${state.wordGoal} کلمه رسیدی!`);
     } else if (pct >= 90 && remaining > 0 && !state.notified90Pct) {
       state.notified90Pct = true;
       playSound("alert");
-      showToast(`🔥 فقط ${remaining} کلمه (کمتر از ۱۰٪) تا رسیدن به هدف ${state.wordGoal} کلمه باقی مونده!`);
+      showToast(`🔥 فقط ${remaining} کلمه تا سقف ${state.wordGoal} کلمه مانده!`);
     }
   }
 
@@ -3096,8 +3122,8 @@ function openResultModal(customSubtitle) {
   clearInterval(state.timerId);
   clearInterval(state.demoInterval);
 
-  // First to the goal wins. Otherwise whoever is closest to it: the most words (micro stories have an exact goal).
-  const distance = (p) => state.writingMode === "micro" ? Math.abs(state.wordGoal - (p.words || 0)) : -(p.words || 0);
+  // First to the word limit wins. Otherwise whoever is closest to it: the most words.
+  const distance = (p) => -(p.words || 0);
   const sorted = [...state.players].sort((a, b) =>
     (b.id === state.winnerId) - (a.id === state.winnerId) || distance(a) - distance(b));
   const medals = ["🥇", "🥈", "🥉", "۴"];
@@ -3124,10 +3150,10 @@ function openResultModal(customSubtitle) {
   let outcome = "مساوی شدید! همه عالی نوشتید.";
   let status = "tie";
   if (topWinners.length === 1 && myRank === 0) {
-    outcome = reached ? "تبریک! اول از همه به هدف رسیدی 🏆" : "تبریک! بیشترین نوشته مال تو بود و برنده شدی 🏆";
+    outcome = reached ? "تبریک! اول از همه به سقف کلمه رسیدی 🏆" : "تبریک! بیشترین نوشته مال تو بود و برنده شدی 🏆";
     status = "won";
   } else if (topWinners.length === 1) {
-    outcome = reached ? `${sorted[0].name} اول به هدف رسید و برنده شد.` : `${sorted[0].name} بیشتر از همه نوشت و برنده شد.`;
+    outcome = reached ? `${sorted[0].name} اول به سقف کلمه رسید و برنده شد.` : `${sorted[0].name} بیشتر از همه نوشت و برنده شد.`;
     status = "lost";
   }
 
@@ -3198,12 +3224,11 @@ function showPopup(text) {
   donePopupTimer = setTimeout(hideDonePopup, 5000);
 }
 
-// The host decides who reached the word goal first; guests hear it with the next sync.
+// The host decides who reached the word limit first; guests hear it with the next sync.
 function checkGoal() {
   if (!state.matchStarted || !(state.wordGoal > 0)) return;
   if (!state.winnerId && state.mode !== "guest") {
-    const micro = state.writingMode === "micro";
-    const first = state.players.find((p) => (micro ? p.words === state.wordGoal : p.words >= state.wordGoal));
+    const first = state.players.find((p) => p.words >= state.wordGoal);
     if (first) {
       state.winnerId = first.id;
       saveRoomSession();
@@ -3321,19 +3346,20 @@ window.addEventListener("beforeunload", (e) => {
 // Init profile (PHP backend if available, else localStorage), history banner & invite link
 (async function initApp() {
   // Signing in before the server has answered would miss it: these wait, visibly.
-  const gate = ["gate-login-btn", "gate-signup-btn"].map((id) => document.getElementById(id));
+  const gate = ["hero-room-btn", "start-demo-btn", "open-login-btn"].map((id) => document.getElementById(id));
   gate.forEach(startBusy);
   try {
     const me = await apiRequest("me");
     remoteAuth.enabled = true;
     remoteAuth.user = me.user || null;
     remoteAuth.history = me.history || [];
-    if (me.modes?.length) offeredModes = me.modes;
+    if (me.site) Object.assign(site, me.site);
+    if (Array.isArray(me.rules)) offeredRules = me.rules.filter((id) => id in RULES);
   } catch {
     remoteAuth.enabled = false;
   }
   gate.forEach(stopBusy);
-  applyOfferedModes();
+  applyOfferedRules();
 
   syncProfileHeaderAndInputs();
   renderResumeBanner();
@@ -3435,8 +3461,8 @@ const I18N = {
     left_toast: "از اتاق خارج شدی.",
     done_pop: "{name} نوشتنش را تمام کرد",
     done_all: "همه تمام کردند. می‌توانی مسابقه را پایان بدهی.",
-    goal_me: "🏁 اول از همه به هدف رسیدی!",
-    goal_other: "🏁 {name} اول به هدف رسید",
+    goal_me: "🏁 اول از همه به سقف کلمه رسیدی!",
+    goal_other: "🏁 {name} اول به سقف کلمه رسید",
     creative_badge: "🎨 خلاق‌ترین داستان",
     no_paste: "اینجا نمی‌شود متن چسباند؛ خودت بنویس ✍️",
     too_many: "الان {n} نفر در اتاق‌اند؛ ظرفیت کمتر نمی‌شود.",
@@ -3462,9 +3488,8 @@ const I18N = {
     brand_en: "Hamnevesht",
     hero_title: "یک موضوع، چند نویسنده؛ کی زودتر می‌نویسد؟",
     hero_desc: "با دوستانت یک اتاق ۲ تا ۴ نفره بساز، موضوع را انتخاب کنید و هم‌زمان بنویسید. تعداد کلمه‌های هر نفر را زنده می‌بینی.",
-    gate_signup: "ساخت حساب رایگان",
-    demo_btn: "تمرین تنهایی، بدون ثبت‌نام",
-    gate_desc: "حساب لازم است تا نوشته‌ها، تاریخچه مسابقه‌ها و نشان‌هایت ذخیره بمانند.",
+    hero_room: "ساخت اتاق",
+    hero_solo: "فردنویسی",
     sample_topic_label: "نمونه یک مسابقه",
     sample_topic: "آخرین کتاب‌فروشی زمین",
     sample_p1: "سارا",
@@ -3478,16 +3503,17 @@ const I18N = {
     step2_d: "از موضوع‌های آماده، گردونه تصادفی یا موضوع دلخواه خودتان.",
     step3_t: "بنویس و رأی بده",
     step3_d: "آخر کار داستان همدیگر را بخوانید، رأی بدهید و داستانت را در گالری منتشر کن.",
-    modes_title: "سه جور مسابقه",
-    mode1_t: "داستان",
-    mode1_n: "۱۵۰ تا ۴۰۰۰",
-    mode1_d: "کلمه، با فصل‌بندی کتاب",
-    mode2_t: "مقاله علمی",
-    mode2_n: "۳۴۰۰ تا ۴۶۰۰",
-    mode2_d: "کلمه، با ابزار ارجاع و فرمول",
-    mode3_t: "داستان کلمه‌ای",
-    mode3_n: "۳ تا ۱۰",
-    mode3_d: "کلمه، نه یکی کمتر نه بیشتر",
+    rules_title: "قانون نوشته با میزبان است",
+    rule1_t: "۳ تا ۱۰ کلمه‌ای",
+    rule1_d: "یک داستان کامل در چند کلمه",
+    rule2_t: "خاطره",
+    rule2_d: "چیزی که واقعاً برایت اتفاق افتاده",
+    rule3_t: "اعترافی",
+    rule3_d: "چیزی که تا حالا به کسی نگفته‌ای",
+    rule5_t: "مقاله علمی",
+    rule5_d: "با ابزار ارجاع و فرمول",
+    rule4_t: "قانون دلخواه",
+    rule4_d: "هر قانونی که خودت بنویسی",
     nav_gallery: "گالری",
     invite_note: "به اتاق {code} دعوت شده‌ای. وارد حسابت شو تا مستقیم به همان اتاق برسی."
   },
@@ -3559,8 +3585,8 @@ const I18N = {
     left_toast: "You left the room.",
     done_pop: "{name} finished writing",
     done_all: "Everyone is done. You can end the race.",
-    goal_me: "🏁 You reached the goal first!",
-    goal_other: "🏁 {name} reached the goal first",
+    goal_me: "🏁 You reached the word limit first!",
+    goal_other: "🏁 {name} reached the word limit first",
     creative_badge: "🎨 Most creative story",
     no_paste: "Pasting is off here. Type it yourself ✍️",
     too_many: "{n} writers are in the room, so the limit can't go lower.",
@@ -3586,9 +3612,8 @@ const I18N = {
     brand_en: "هم‌نوشت",
     hero_title: "One prompt, many writers. Who gets there first?",
     hero_desc: "Open a room for 2 to 4 friends, pick a topic and write at the same time. You see everyone's word count live.",
-    gate_signup: "Create a free account",
-    demo_btn: "Practise solo, no account",
-    gate_desc: "An account keeps your writing, race history and badges saved.",
+    hero_room: "Create a room",
+    hero_solo: "Write solo",
     sample_topic_label: "A sample race",
     sample_topic: "The last bookshop on Earth",
     sample_p1: "Sara",
@@ -3602,16 +3627,17 @@ const I18N = {
     step2_d: "Use a ready topic, the random wheel or one of your own.",
     step3_t: "Write, then vote",
     step3_d: "Read each other's stories, vote, and publish yours to the gallery.",
-    modes_title: "Three kinds of race",
-    mode1_t: "Story",
-    mode1_n: "150 to 4000",
-    mode1_d: "words, split into chapters",
-    mode2_t: "Research paper",
-    mode2_n: "3400 to 4600",
-    mode2_d: "words, with citation and formula tools",
-    mode3_t: "Tiny story",
-    mode3_n: "3 to 10",
-    mode3_d: "words, not one more or less",
+    rules_title: "The host sets the writing rule",
+    rule1_t: "3 to 10 words",
+    rule1_d: "A whole story in a handful of words",
+    rule2_t: "A memory",
+    rule2_d: "Something that really happened to you",
+    rule3_t: "A confession",
+    rule3_d: "Something you have never told anyone",
+    rule5_t: "Research paper",
+    rule5_d: "With citation and formula tools",
+    rule4_t: "Your own rule",
+    rule4_d: "Any rule you write yourself",
     nav_gallery: "Gallery",
     invite_note: "You're invited to room {code}. Sign in and you'll go straight to it."
   }
@@ -3642,7 +3668,8 @@ function applyLanguage(lang) {
   const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
   const setPh = (id, val) => { const el = document.getElementById(id); if (el) el.placeholder = val; };
 
-  applyOfferedModes();
+  applyOfferedRules();
+  if (state.roomCode) renderSettings();
   setText("lang-toggle", t.lang_btn);
   setText("copy-link-btn", t.copy_link);
   setText("arena-copy-link-btn", t.copy_link);
@@ -4155,6 +4182,8 @@ async function loadGalleryView() {
     // Letting go after a hold is not a like.
     if (held) { held = false; return; }
     if (btn.classList.contains("is-liked")) return;
+    if (!site.likes) { showToast("لایک فعلاً بسته است."); return; }
+    if (!loadProfile()) { openAuthModal(site.signup ? "signup" : "login"); return; }
     try {
       const res = await apiRequest("like_story", { id: Number(btn.dataset.likeId) });
       btn.querySelector("span").textContent = String(res.likes);
@@ -4284,6 +4313,8 @@ document.getElementById("book-like-btn").addEventListener("click", async (e) => 
   const btn = e.currentTarget;
   const book = shownBook;
   if (!book || book.liked) return;
+  if (!site.likes) { showToast("لایک فعلاً بسته است."); return; }
+  if (!loadProfile()) { openAuthModal(site.signup ? "signup" : "login"); return; }
   try {
     book.likes = (await apiRequest("like_story", { id: Number(book.id) })).likes;
     book.liked = true;
@@ -4364,7 +4395,7 @@ const EN_TEXT = Object.fromEntries(`
 کتابی با حداقل ۳ فصل نوشت|Wrote a book with at least 3 chapters
 مجموع کلمه‌هایش به ۲۰۰۰ رسید|Reached 2000 words in total
 مسابقه‌ای با زمان ۱ ساعت یا بیشتر ساخت|Hosted a race of an hour or longer
-به ۱۰۰٪ هدف کلمات یک مسابقه رسید|Reached the full word goal in a race
+به سقف کلمهٔ یک مسابقه رسید|Reached the word limit in a race
 نتیجه مسابقه|Results
 🔄 مسابقه دوباره!|🔄 Race again!
 🌐 انتشار در گالری|🌐 Publish to gallery
@@ -4424,12 +4455,41 @@ PDF، برای خواندن و چاپ|PDF, to read and print
 درباره چی بنویسیم؟|What shall we write about?
 انتخاب تصادفی|Surprise me
 ثبت موضوع|Use topic
-نوع نوشته|Kind
+قانون نوشته|Writing rule
+آزاد|Anything
+مقاله علمی|Research paper
+🔬 ابزار مقاله:|🔬 Paper tools:
+ابزارهای مقاله علمی|Paper tools
+درج چکیده|Insert abstract
+درج کلیدواژه‌ها|Insert keywords
+درج ارجاع|Insert citation
+فرمول ریاضی|Formula
+درج جدول|Insert table
+درج پاورقی|Insert footnote
+افزودن منبع|Add reference
+درج قالب کامل مقاله|Insert full paper outline
+۳ تا ۱۰ کلمه‌ای|3 to 10 words
+خاطره|A memory
+اعترافی|A confession
+قانون دلخواه…|Your own rule…
+قانون دلخواه|Your own rule
+قانونت را بنویس|Write your rule
+قانون:|Rule:
+عدد دلخواه…|Your own number…
+زمان دلخواه…|Your own time…
+حداکثر چند کلمه|Word limit
+مقدار زمان|Amount of time
+واحد زمان|Time unit
+دقیقه|min
+ساعت|hours
+روز|days
+ساخت اتاق فعلاً بسته است.|Making rooms is off for now.
+ثبت‌نام فعلاً بسته است.|Signing up is off for now.
+لایک فعلاً بسته است.|Likes are off for now.
+انتشار در گالری فعلاً بسته است.|Publishing is off for now.
 داستان|Story
-مقاله علمی|Paper
-داستان کلمه‌ای|Micro story
 ظرفیت|Writers
-هدف|Goal
+حداکثر کلمه|Word limit
 زمان|Time
 گفتگو با بقیه|Chat
 هنوز پیامی نیست.|No messages yet.
@@ -4478,7 +4538,7 @@ PDF، برای خواندن و چاپ|PDF, to read and print
 مساوی شدید! همه عالی نوشتید.|A tie! Great writing, everyone.
 این دور کسی چیزی ننوشت.|Nobody wrote anything this round.
 مساوی شد! چند نفر با هم اول شدند.|A tie for first place.
-تبریک! اول از همه به هدف رسیدی 🏆|You reached the goal first 🏆
+تبریک! اول از همه به سقف کلمه رسیدی 🏆|You reached the word limit first 🏆
 تبریک! بیشترین نوشته مال تو بود و برنده شدی 🏆|You wrote the most and won 🏆
 داستانت در گالری عمومی هم‌نوشت منتشر شد! 🌐|Your story is in the public gallery 🌐
 پروفایل نویسنده|Writer profile
@@ -4522,7 +4582,7 @@ PDF، برای خواندن و چاپ|PDF, to read and print
 مسابقه‌ای با زمان ۱ ساعت یا بیشتر ساختی|A race of an hour or longer
 هدف‌زن|Goal getter
 هدف‌زن ✓|Goal getter ✓
-به ۱۰۰٪ هدف کلمات یک مسابقه رسیدی|You reached a race's word goal
+به سقف کلمهٔ یک مسابقه رسیدی|You reached a race's word limit
 تاریخچه اتاق‌ها و کتاب‌های من|My rooms and books
 هر اتاقی که بسازی یا وارد شوی اینجا ذخیره می‌شود|Every room you make or join is kept here
 پایان‌یافته|Finished
@@ -4584,7 +4644,6 @@ PDF، برای خواندن و چاپ|PDF, to read and print
 نویسنده مهمان|Guest writer
 کتاب هم‌نوشت|Hamnevesht book
 ⚡ چالش استفاده شد ✓|⚡ Twist used ✓
-🔬 ابزار مقاله:|🔬 Paper tools:
 چکیده|Abstract
 کلیدواژه|Keywords
 [1] ارجاع|[1] Cite
@@ -4645,15 +4704,6 @@ PDF کتاب دانلود شد!|PDF downloaded!
 ساختمانی که فقط شش طبقه دارد اما آسانسورش دکمه ۷ دارد|Six floors, but the lift has a button for seven
 شهری که کسی در آن نمی‌خوابد|The city where nobody sleeps
 داستان نویسنده‌ای که برای اولین بار خواب می‌بیند|A writer who dreams for the first time
-ابزارهای مقاله علمی|Paper tools
-درج چکیده|Insert abstract
-درج کلیدواژه‌ها|Insert keywords
-درج ارجاع|Insert citation
-فرمول ریاضی|Formula
-درج جدول|Insert table
-درج پاورقی|Insert footnote
-افزودن منبع|Add reference
-درج قالب کامل مقاله|Insert full paper outline
 `.trim().split("\n").map((line) => line.split("|")));
 
 const faNumber = (s) => String(s).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
@@ -4663,11 +4713,11 @@ const EN_PATTERNS = [
   [/^تا (.+) دیگر امکان ارسال چالش جدید نیست\.$/, (m, t) => `Next twist possible in ${t}.`],
   [/^ظرفیت اتاق \((\d+) نفر\) تکمیل است\.$/, (m, n) => `The room is full (${n} writers).`],
   [/^کد اتاق (\S+) آماده است — نامت را بنویس و وارد شو!$/, (m, c) => `Room ${c} is ready. Enter your name and join.`],
-  [/^⚠️ از سقف (\d+) کلمه رد شدی! \((\d+) \/ \d+ کلمه\) — (\d+) کلمه کم کن\.$/, (m, l, n, o) => `⚠️ Over the ${l}-word limit (${n}/${l}). Remove ${o}.`],
-  [/^⚡ چالش داستان کلمه‌ای: (\d+) \/ (\d+) کلمه \((\d+) کلمه دیگر بنویس\)$/, (m, n, l, r) => `⚡ Word-count story: ${n}/${l} words (${r} to go)`],
-  [/^✅ دقیقاً (\d+) کلمه نوشتی! عالیه!$/, (m, n) => `✅ Exactly ${n} words. Great!`],
-  [/^🔥 فقط (\d+) کلمه \(کمتر از ۱۰٪\) تا رسیدن به هدف (\d+) کلمه باقی مونده!$/, (m, r, g) => `🔥 Only ${r} words left to reach ${g}!`],
-  [/^سقف این داستان (\d+) کلمه است\.$/, (m, n) => `This story is limited to ${n} words.`],
+  [/^🔥 فقط (\d+) کلمه تا سقف (\d+) کلمه مانده!$/, (m, r, g) => `🔥 Only ${r} words left before the ${g}-word limit!`],
+  [/^زمان حداکثر ([۰-۹]+) روز است\.$/, "The time can be $1 days at most."],
+  [/^سقف این مسابقه (\d+) کلمه است\.$/, (m, n) => `This race is limited to ${n} words.`],
+  [/^حداکثر (\d+) کلمه می‌شود گذاشت\.$/, (m, n) => `The limit can be ${n} words at most.`],
+  [/^تا ([۰-۹]+)$/, "Up to $1"],
   [/^و (\d+) نفر دیگر$/, (m, n) => `and ${n} more`],
   [/^(\d+) نفر که نامشان ثبت نشده$/, (m, n) => `${n} without a saved name`],
   [/^([۰-۹0-9]+) (کلمه)$/, "$1 words"],
@@ -4688,7 +4738,7 @@ const EN_PATTERNS = [
   [/^به اتاق (\S+) برگشتی!.*$/, "You're back in room $1."],
   [/^کد اتاق: (\S+)$/, "Room code: $1"],
   [/^🎉 نشان تازه باز شد: (\S+) (.+)$/, (m, icon, name) => `🎉 New badge: ${icon} ${EN_TEXT[name] || name}`],
-  [/^🎉 آفرین! به هدف (\d+) کلمه رسیدی!$/, "🎉 You reached the $1 word goal!"],
+  [/^🎉 آفرین! به سقف (\d+) کلمه رسیدی!$/, "🎉 You reached the $1-word limit!"],
   [/^⚡ چالش جدید: (.+)$/, "⚡ New challenge: $1"],
   [/^🎲 موضوع انتخاب‌شده: «(.+)»$/, (m, t) => `🎲 Topic: ${EN_TEXT[t] || t}`],
   [/^موضوع «(.+)» انتخاب شد\.$/, "Topic chosen: $1"],
@@ -4698,7 +4748,7 @@ const EN_PATTERNS = [
   [/^نویسندگان اتاق \($/, "Writers ("],
   [/^رقیب: (.+)$/, "With: $1"],
   [/^Topic: (.+)$/, (m, t) => `Topic: ${EN_TEXT[t] || t}`],
-  [/^(.+) اول به هدف رسید و برنده شد\.$/, "$1 reached the goal first and won."],
+  [/^(.+) اول به سقف کلمه رسید و برنده شد\.$/, "$1 reached the word limit first and won."],
   [/^(.+) بیشتر از همه نوشت و برنده شد\.$/, "$1 wrote the most and won."],
 ];
 

@@ -7,9 +7,9 @@
   <title>مدیریت هم‌نوشت</title>
   <link rel="icon" href="icon.png?v=7" type="image/png">
   <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=45">
+  <link rel="stylesheet" href="styles.css?v=48">
   <script src="qrcode.js?v=1" defer></script>
-  <script src="admin.js?v=4" defer></script>
+  <script src="admin.js?v=6" defer></script>
   <style>
     .adm { max-width: 900px; margin: 0 auto; padding: 1.2rem 1rem 3rem; display: grid; gap: 1.2rem; }
     .adm [hidden] { display: none !important; }
@@ -49,6 +49,18 @@
     [data-theme="dark"] { --bg: #000000; --callig: #262626; }
     body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--callig);
       -webkit-mask: url(callig.png?v=1) center / cover no-repeat; mask: url(callig.png?v=1) center / cover no-repeat; }
+    .adm #tab-site { display: grid; gap: 1rem; margin-top: 1rem; }
+    .adm #tab-site p { margin: 0 0 0.4rem; color: var(--text-muted); }
+    .adm-row.is-off strong { color: var(--text-muted); }
+    .adm-number { display: flex; gap: 0.4rem; }
+    .adm-number input { width: 6.5rem; padding: 0.4rem 0.7rem; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; }
+    .adm-switch { position: relative; width: 52px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; }
+    .adm-switch::before { content: ""; position: absolute; inset: 7px 0; border-radius: 99px; background: var(--border); }
+    .adm-switch::after { content: ""; position: absolute; top: 10px; right: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: transform 0.15s; }
+    .adm-switch[aria-checked="true"]::before { background: var(--accent); }
+    .adm-switch[aria-checked="true"]::after { transform: translateX(-22px); }
+    .adm-switch.is-loading { opacity: 0.5; }
+    .adm-switch:focus-visible { outline: 2px solid var(--brand-blue); border-radius: 10px; }
     .adm-msg { min-height: 1.4em; margin: 0; color: var(--accent); }
   </style>
 </head>
@@ -83,7 +95,7 @@
         <button type="button" class="btn btn-primary btn-sm" data-tab="overview">آمار</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="users">کاربران</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="stories">داستان‌ها</button>
-        <button type="button" class="btn btn-outline btn-sm" data-tab="modes">نوع نوشتن</button>
+        <button type="button" class="btn btn-outline btn-sm" data-tab="site">کنترل سایت</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="log">گزارش کارها</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="security">امنیت</button>
       </div>
@@ -116,7 +128,12 @@
       </section>
 
       <section class="card" id="tab-stories" hidden><div id="adm-stories"></div></section>
-      <section class="card" id="tab-modes" hidden><p>نوعی که برداری، از صفحهٔ اصلی و از تنظیمات اتاق پنهان می‌شود. مسابقه‌های ذخیره‌شده سر جایشان می‌مانند.</p><div id="adm-modes"></div></section>
+      <div id="tab-site" hidden>
+        <p>هر چه خاموش کنی از سایت پنهان می‌شود، ولی حذف نمی‌شود. مسابقه‌های در حال اجرا تا آخر ادامه پیدا می‌کنند.</p>
+        <section class="card"><h2>قانون نوشته</h2><div id="adm-rules"></div></section>
+        <section class="card"><h2>اتاق و مسابقه</h2><div id="adm-room"></div></section>
+        <section class="card"><h2>بخش‌های سایت</h2><div id="adm-site"></div></section>
+      </div>
       <section class="card" id="tab-log" hidden><div id="adm-log"></div></section>
 
       <div id="tab-security" hidden>

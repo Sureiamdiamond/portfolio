@@ -87,6 +87,7 @@ function fetchUserHistory(PDO $pdo, int $userId): array {
       'selectedTopic' => $r['selected_topic'],
       'wordGoal' => (int)$r['word_goal'],
       'durationMin' => (int)$r['duration_min'],
+      'rule' => $r['writing_rule'] ?? null,
       'matchStarted' => (bool)$r['match_started'],
       'endTime' => $r['end_time'] !== null ? (int)$r['end_time'] : null,
       'bookTitle' => $r['book_title'],
@@ -402,41 +403,70 @@ function respondThenContinue(array $data): void {
 $action = $_GET['action'] ?? '';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
-// Kinds of writing the admin can take off the site and put back. No row means all of them.
-const WRITING_MODES = ['story' => 'داستان', 'scientific' => 'مقاله علمی', 'micro' => 'داستان کلمه‌ای'];
+// Suggested writing rules the admin turns on and off. No row yet means the first four; the paper starts off.
+const WRITING_RULES = ['free' => 'آزاد', 'tiny' => '۳ تا ۱۰ کلمه‌ای', 'memory' => 'خاطره', 'confession' => 'اعترافی', 'paper' => 'مقاله علمی'];
 
-function enabledModes(PDO $pdo): array {
+function enabledRules(PDO $pdo): array {
   try {
-    $value = $pdo->query("SELECT value FROM hamghalam_settings WHERE name = 'modes'")->fetchColumn();
+    $value = $pdo->query("SELECT value FROM hamghalam_settings WHERE name = 'rules'")->fetchColumn();
   } catch (PDOException $e) {
     $value = false; // the table appears with the first change
   }
-  $saved = $value === false ? [] : (json_decode((string)$value, true) ?: []);
-  $on = array_values(array_intersect(array_keys(WRITING_MODES), $saved));
-  return $on ?: array_keys(WRITING_MODES);
+  if ($value === false) return ['free', 'tiny', 'memory', 'confession'];
+  return array_values(array_intersect(array_keys(WRITING_RULES), json_decode((string)$value, true) ?: []));
+}
+
+// Parts of the site the admin controls. Anything not saved keeps the value here.
+const SITE_SWITCHES = [
+  'ownRule' => 'قانون دلخواه میزبان', 'ownWords' => 'ورود دستی تعداد کلمه', 'ownTime' => 'ورود دستی زمان', 'ownTopic' => 'موضوع دلخواه',
+  'chat' => 'گفتگوی اتاق', 'twist' => 'چالش ناگهانی',
+  'rooms' => 'ساخت اتاق', 'solo' => 'فردنویسی', 'signup' => 'ثبت‌نام', 'publish' => 'انتشار در گالری', 'likes' => 'لایک گالری',
+];
+// name => [label, smallest, largest, value until the admin changes it]
+const SITE_LIMITS = ['maxWords' => ['سقف کلمه', 100, 10000, 5000], 'maxDays' => ['سقف زمان (روز)', 1, 30, 7]];
+
+function siteSettings(PDO $pdo): array {
+  try {
+    $saved = json_decode((string)$pdo->query("SELECT value FROM hamghalam_settings WHERE name = 'site'")->fetchColumn(), true) ?: [];
+  } catch (PDOException $e) {
+    $saved = []; // the table appears with the first change
+  }
+  $site = [];
+  foreach (SITE_SWITCHES as $key => $label) $site[$key] = (bool)($saved[$key] ?? true);
+  foreach (SITE_LIMITS as $key => [, $min, $max, $usual]) $site[$key] = max($min, min($max, (int)($saved[$key] ?? $usual)));
+  return $site;
+}
+
+function saveSetting(PDO $pdo, string $name, array $value): void {
+  $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_settings (
+    name VARCHAR(40) NOT NULL PRIMARY KEY,
+    value VARCHAR(2000) NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  $pdo->prepare('REPLACE INTO hamghalam_settings (name, value) VALUES (?, ?)')->execute([$name, json_encode($value)]);
 }
 
 if ($action === 'me') {
   $uid = currentUserId();
   if (!$uid) {
-    respond(['ok' => true, 'user' => null, 'history' => [], 'modes' => enabledModes($pdo)]);
+    respond(['ok' => true, 'user' => null, 'history' => [], 'rules' => enabledRules($pdo), 'site' => siteSettings($pdo)]);
   }
   $stmt = $pdo->prepare('SELECT * FROM hamghalam_users WHERE id = ?');
   $stmt->execute([$uid]);
   $user = $stmt->fetch();
   if (!$user) {
     unset($_SESSION['hamghalam_user_id']);
-    respond(['ok' => true, 'user' => null, 'history' => [], 'modes' => enabledModes($pdo)]);
+    respond(['ok' => true, 'user' => null, 'history' => [], 'rules' => enabledRules($pdo), 'site' => siteSettings($pdo)]);
   }
   respond([
     'ok' => true,
     'user' => formatUserRow($user),
     'history' => fetchUserHistory($pdo, $uid),
-    'modes' => enabledModes($pdo),
+    'rules' => enabledRules($pdo), 'site' => siteSettings($pdo),
   ]);
 }
 
 if ($action === 'signup' && $method === 'POST') {
+  if (!siteSettings($pdo)['signup']) respond(['ok' => false, 'error' => 'ثبت‌نام فعلاً بسته است.'], 403);
   $body = readJsonBody();
   $name = mb_substr(trim((string)($body['name'] ?? '')), 0, 24);
   $email = cleanEmail($body['email'] ?? ($body['identifier'] ?? ''));
@@ -679,6 +709,12 @@ if ($action === 'update_profile' && $method === 'POST') {
   respond(['ok' => true, 'user' => formatUserRow($stmt->fetch())]);
 }
 
+function ensureRoomSchema(PDO $pdo): void {
+  if (!$pdo->query("SHOW COLUMNS FROM hamghalam_rooms LIKE 'writing_rule'")->fetch()) {
+    $pdo->exec('ALTER TABLE hamghalam_rooms ADD COLUMN writing_rule VARCHAR(80) DEFAULT NULL');
+  }
+}
+
 if ($action === 'save_room' && $method === 'POST') {
   $uid = currentUserId();
   if (!$uid) respond(['ok' => false, 'error' => 'برای ذخیره، اول وارد حسابت شو.'], 401);
@@ -687,13 +723,14 @@ if ($action === 'save_room' && $method === 'POST') {
   $roomCode = strtoupper(trim((string)($b['roomCode'] ?? '')));
   if ($roomCode === '') respond(['ok' => false, 'error' => 'کد اتاق نامعتبر است.'], 400);
 
+  ensureRoomSchema($pdo);
   $now = (int)(microtime(true) * 1000);
   $chaptersJson = json_encode($b['chapters'] ?? [], JSON_UNESCAPED_UNICODE);
 
   $sql = 'INSERT INTO hamghalam_rooms
     (user_id, room_code, mode, my_name, opp_name, selected_topic, word_goal, duration_min,
-     match_started, end_time, book_title, chapters_json, active_chapter_id, my_words, opp_words, status, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     match_started, end_time, book_title, chapters_json, active_chapter_id, my_words, opp_words, status, updated_at, writing_rule)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON DUPLICATE KEY UPDATE
       mode = VALUES(mode),
       my_name = VALUES(my_name),
@@ -709,7 +746,8 @@ if ($action === 'save_room' && $method === 'POST') {
       my_words = VALUES(my_words),
       opp_words = VALUES(opp_words),
       status = VALUES(status),
-      updated_at = VALUES(updated_at)';
+      updated_at = VALUES(updated_at),
+      writing_rule = VALUES(writing_rule)';
 
   $stmt = $pdo->prepare($sql);
   $stmt->execute([
@@ -730,6 +768,7 @@ if ($action === 'save_room' && $method === 'POST') {
     (int)($b['oppWords'] ?? 0),
     (string)($b['status'] ?? 'active'),
     $now,
+    isset($b['rule']) ? mb_substr((string)$b['rule'], 0, 60) : null,
   ]);
 
   respond(['ok' => true]);
@@ -879,6 +918,7 @@ if ($action === 'set_story_visibility' && $method === 'POST') {
 if ($action === 'publish_story' && $method === 'POST') {
   $uid = currentUserId();
   if (!$uid) respond(['ok' => false, 'error' => 'برای انتشار در گالری، اول وارد حسابت شو.'], 401);
+  if (!siteSettings($pdo)['publish']) respond(['ok' => false, 'error' => 'انتشار در گالری فعلاً بسته است.'], 403);
   ensureGalleryTable($pdo);
   $b = readJsonBody();
   $title = mb_substr(trim((string)($b['title'] ?? '')), 0, 160);
@@ -912,19 +952,18 @@ if ($action === 'publish_story' && $method === 'POST') {
 }
 
 if ($action === 'like_story' && $method === 'POST') {
+  $uid = currentUserId();
+  if (!$uid) respond(['ok' => false, 'error' => 'ابتدا وارد حساب کاربری شو.'], 401);
+  if (!siteSettings($pdo)['likes']) respond(['ok' => false, 'error' => 'لایک فعلاً بسته است.'], 403);
   ensureGalleryTable($pdo);
   $b = readJsonBody();
   $id = (int)($b['id'] ?? 0);
   if ($id <= 0) respond(['ok' => false, 'error' => 'این مورد پیدا نشد.'], 400);
-  $uid = currentUserId();
-  $first = empty($_SESSION['liked'][$id]);
-  if ($uid) {
-    // Remembered per account, so logging out and in again doesn't add another like.
-    ensureLikesTable($pdo);
-    $mark = $pdo->prepare('INSERT IGNORE INTO hamghalam_likes (user_id, story_id, created_at) VALUES (?, ?, ?)');
-    $mark->execute([$uid, $id, time()]);
-    $first = $first && $mark->rowCount() === 1;
-  }
+  // Remembered per account, so logging out and in again doesn't add another like.
+  ensureLikesTable($pdo);
+  $mark = $pdo->prepare('INSERT IGNORE INTO hamghalam_likes (user_id, story_id, created_at) VALUES (?, ?, ?)');
+  $mark->execute([$uid, $id, time()]);
+  $first = empty($_SESSION['liked'][$id]) && $mark->rowCount() === 1;
   if ($first) {
     $stmt = $pdo->prepare('UPDATE hamghalam_gallery SET likes = likes + 1 WHERE id = ?');
     $stmt->execute([$id]);
@@ -1156,7 +1195,7 @@ if ($action === 'admin_data') {
     'stories' => $pdo->query('SELECT id, user_id, author_name, title, content, word_count, likes, created_at, hidden, blocked
       FROM hamghalam_gallery ORDER BY created_at DESC LIMIT 200')->fetchAll(),
     'log' => $pdo->query('SELECT admin, what, created_at FROM hamghalam_admin_log ORDER BY id DESC LIMIT 100')->fetchAll(),
-    'modes' => enabledModes($pdo),
+    'rules' => enabledRules($pdo), 'site' => siteSettings($pdo),
     'twoStep' => $admin['totp_secret'] !== '',
     'backupLeft' => count(json_decode($admin['backup_codes'], true) ?: []),
   ]);
@@ -1254,21 +1293,38 @@ if ($action === 'admin_delete_user' && $method === 'POST') {
   respond(['ok' => true]);
 }
 
-if ($action === 'admin_mode' && $method === 'POST') {
+if ($action === 'admin_rule' && $method === 'POST') {
   $name = requireAdmin($pdo);
   $body = readJsonBody();
-  $mode = (string)($body['mode'] ?? '');
-  if (!isset(WRITING_MODES[$mode])) respond(['ok' => false, 'error' => 'درخواست نامعتبر است.'], 400);
+  $rule = (string)($body['rule'] ?? '');
+  if (!isset(WRITING_RULES[$rule])) respond(['ok' => false, 'error' => 'درخواست نامعتبر است.'], 400);
   $on = !empty($body['on']);
-  $modes = array_diff(enabledModes($pdo), [$mode]);
-  if ($on) $modes[] = $mode;
-  if (!$modes) respond(['ok' => false, 'error' => 'دست‌کم یک نوع نوشتن باید در سایت بماند.'], 409);
-  $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_settings (
-    name VARCHAR(40) NOT NULL PRIMARY KEY,
-    value VARCHAR(2000) NOT NULL
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
-  $pdo->prepare("REPLACE INTO hamghalam_settings (name, value) VALUES ('modes', ?)")->execute([json_encode(array_values($modes))]);
-  logAdmin($pdo, $name, ($on ? 'نوع نوشتن را گذاشت: ' : 'نوع نوشتن را برداشت: ') . WRITING_MODES[$mode]);
+  $rules = array_diff(enabledRules($pdo), [$rule]);
+  if ($on) $rules[] = $rule;
+  saveSetting($pdo, 'rules', array_values($rules));
+  logAdmin($pdo, $name, ($on ? 'قانون نوشته را روشن کرد: ' : 'قانون نوشته را خاموش کرد: ') . WRITING_RULES[$rule]);
+  respond(['ok' => true]);
+}
+
+if ($action === 'admin_site' && $method === 'POST') {
+  $name = requireAdmin($pdo);
+  $body = readJsonBody();
+  $key = (string)($body['key'] ?? '');
+  $site = siteSettings($pdo);
+  if (isset(SITE_SWITCHES[$key])) {
+    $site[$key] = !empty($body['value']);
+    $what = ($site[$key] ? 'روشن کرد: ' : 'خاموش کرد: ') . SITE_SWITCHES[$key];
+  } elseif (isset(SITE_LIMITS[$key])) {
+    [$label, $min, $max] = SITE_LIMITS[$key];
+    $value = (int)($body['value'] ?? 0);
+    if ($value < $min || $value > $max) respond(['ok' => false, 'error' => "{$label} باید بین {$min} و {$max} باشد."], 400);
+    $site[$key] = $value;
+    $what = "{$label} را گذاشت: {$value}";
+  } else {
+    respond(['ok' => false, 'error' => 'درخواست نامعتبر است.'], 400);
+  }
+  saveSetting($pdo, 'site', $site);
+  logAdmin($pdo, $name, $what);
   respond(['ok' => true]);
 }
 

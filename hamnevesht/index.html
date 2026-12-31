@@ -10,10 +10,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=46">
+  <link rel="stylesheet" href="styles.css?v=48">
   <script src="peerjs.min.js?v=1.5.4" defer></script>
   <script src="book-pdf.js?v=1" defer></script>
-  <script src="app.js?v=48" defer></script>
+  <script src="app.js?v=51" defer></script>
 </head>
 <body data-view="lobby" data-auth="guest">
   <header class="site-header">
@@ -30,6 +30,9 @@
 
       <div class="header-actions">
         <span id="connection-pill" class="status-pill" hidden>آماده اتصال</span>
+        <div id="auth-guest-actions" class="auth-actions">
+          <button type="button" id="open-login-btn" class="btn btn-outline btn-sm" data-i18n="nav_login">ورود</button>
+        </div>
         <div id="auth-user-actions" class="auth-actions" hidden>
           <button type="button" id="profile-nav-btn" class="btn btn-outline btn-sm profile-nav-btn">
             <span id="nav-avatar">✍️</span>
@@ -62,13 +65,9 @@
             <p class="hero-desc" data-i18n="hero_desc">با دوستانت یک اتاق ۲ تا ۴ نفره بساز، موضوع را انتخاب کنید و هم‌زمان بنویسید. تعداد کلمه‌های هر نفر را زنده می‌بینی.</p>
             <p id="invite-note" class="invite-note" hidden></p>
             <div class="hero-actions">
-              <div id="lobby-auth-gate" class="auth-gate-actions">
-                <button type="button" id="gate-signup-btn" class="btn btn-primary btn-lg" data-i18n="gate_signup">ساخت حساب رایگان</button>
-                <button type="button" id="gate-login-btn" class="btn btn-on-blue btn-lg" data-i18n="nav_login">ورود</button>
-              </div>
-              <button type="button" id="start-demo-btn" class="btn btn-link-on-blue btn-lg" data-i18n="demo_btn">تمرین تنهایی، بدون ثبت‌نام</button>
+              <button type="button" id="hero-room-btn" class="btn btn-primary btn-lg" data-i18n="hero_room">ساخت اتاق</button>
+              <button type="button" id="start-demo-btn" class="btn btn-on-blue btn-lg" data-i18n="hero_solo">فردنویسی</button>
             </div>
-            <p class="hero-note" data-i18n="gate_desc">حساب لازم است تا نوشته‌ها، تاریخچه مسابقه‌ها و نشان‌هایت ذخیره بمانند.</p>
           </div>
 
           <figure class="race-sheet">
@@ -154,11 +153,13 @@
           </ol>
         </div>
         <div class="about-col">
-          <h2 data-i18n="modes_title">سه جور مسابقه</h2>
+          <h2 data-i18n="rules_title">قانون نوشته با میزبان است</h2>
           <dl class="modes">
-            <div data-mode="story"><dt data-i18n="mode1_t">داستان</dt><dd><strong data-i18n="mode1_n">۱۵۰ تا ۴۰۰۰</strong> <span data-i18n="mode1_d">کلمه، با فصل‌بندی کتاب</span></dd></div>
-            <div data-mode="scientific"><dt data-i18n="mode2_t">مقاله علمی</dt><dd><strong data-i18n="mode2_n">۳۴۰۰ تا ۴۶۰۰</strong> <span data-i18n="mode2_d">کلمه، با ابزار ارجاع و فرمول</span></dd></div>
-            <div data-mode="micro"><dt data-i18n="mode3_t">داستان کلمه‌ای</dt><dd><strong data-i18n="mode3_n">۳ تا ۱۰</strong> <span data-i18n="mode3_d">کلمه، نه یکی کمتر نه بیشتر</span></dd></div>
+            <div data-rule="tiny"><dt data-i18n="rule1_t">۳ تا ۱۰ کلمه‌ای</dt><dd data-i18n="rule1_d">یک داستان کامل در چند کلمه</dd></div>
+            <div data-rule="memory"><dt data-i18n="rule2_t">خاطره</dt><dd data-i18n="rule2_d">چیزی که واقعاً برایت اتفاق افتاده</dd></div>
+            <div data-rule="confession"><dt data-i18n="rule3_t">اعترافی</dt><dd data-i18n="rule3_d">چیزی که تا حالا به کسی نگفته‌ای</dd></div>
+            <div data-rule="paper" hidden><dt data-i18n="rule5_t">مقاله علمی</dt><dd data-i18n="rule5_d">با ابزار ارجاع و فرمول</dd></div>
+            <div data-rule="own"><dt data-i18n="rule4_t">قانون دلخواه</dt><dd data-i18n="rule4_d">هر قانونی که خودت بنویسی</dd></div>
           </dl>
         </div>
       </div>
@@ -190,62 +191,35 @@
 
         <section class="room-section" aria-label="تنظیمات مسابقه">
           <div class="settings-grid">
-            <label class="field">
-              <span>نوع نوشته</span>
-              <select id="setting-writing-mode">
-                <option value="story" selected>داستان</option>
-                <option value="scientific">مقاله علمی</option>
-                <option value="micro">داستان کلمه‌ای</option>
-              </select>
-            </label>
-            <label class="field" id="field-micro-words" hidden>
-              <span>تعداد کلمه</span>
-              <select id="setting-micro-words">
-                <option value="3">۳ کلمه</option>
-                <option value="5">۵ کلمه</option>
-                <option value="6" selected>۶ کلمه</option>
-                <option value="8">۸ کلمه</option>
-                <option value="10">۱۰ کلمه</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>ظرفیت</span>
+            <div class="field" id="field-rule">
+              <label for="setting-rule">قانون نوشته</label>
+              <select id="setting-rule"></select>
+              <input type="text" id="custom-rule" class="custom-value" placeholder="قانونت را بنویس" aria-label="قانون دلخواه" maxlength="60" autocomplete="off" hidden>
+            </div>
+            <div class="field">
+              <label for="setting-max-players">ظرفیت</label>
               <select id="setting-max-players">
                 <option value="2">۲ نفره</option>
                 <option value="3">۳ نفره</option>
                 <option value="4" selected>۴ نفره</option>
               </select>
-            </label>
-            <label class="field" id="field-word-goal">
-              <span>هدف</span>
-              <select id="setting-word-goal">
-                <option value="150">۱۵۰ کلمه</option>
-                <option value="250">۲۵۰ کلمه</option>
-                <option value="500" selected>۵۰۰ کلمه</option>
-                <option value="1000">۱۰۰۰ کلمه</option>
-                <option value="2000">۲۰۰۰ کلمه</option>
-                <option value="3000">۳۰۰۰ کلمه</option>
-                <option value="3500">۳۵۰۰ کلمه</option>
-                <option value="4000">۴۰۰۰ کلمه</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>زمان</span>
-              <select id="setting-duration">
-                <option value="10">۱۰ دقیقه</option>
-                <option value="15" selected>۱۵ دقیقه</option>
-                <option value="30">۳۰ دقیقه</option>
-                <option value="45">۴۵ دقیقه</option>
-                <option value="60">۱ ساعت</option>
-                <option value="240">۴ ساعت</option>
-                <option value="360">۶ ساعت</option>
-                <option value="720">۱۲ ساعت</option>
-                <option value="1440">۱ روز</option>
-                <option value="4320">۳ روز</option>
-                <option value="10080">۷ روز</option>
-                <option value="21600">۱۵ روز</option>
-              </select>
-            </label>
+            </div>
+            <div class="field">
+              <label for="setting-words">حداکثر کلمه</label>
+              <select id="setting-words"></select>
+              <input type="text" id="custom-words" class="custom-value" aria-label="حداکثر چند کلمه" inputmode="numeric" maxlength="6" autocomplete="off" hidden>
+            </div>
+            <div class="field">
+              <label for="setting-time">زمان</label>
+              <select id="setting-time"></select>
+              <div id="custom-time" class="custom-value custom-time" hidden>
+                <input type="text" id="custom-time-n" aria-label="مقدار زمان" inputmode="numeric" maxlength="6" autocomplete="off">
+                <select id="custom-time-unit" aria-label="واحد زمان">
+                  <option value="60">ساعت</option>
+                  <option value="1440">روز</option>
+                </select>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -281,6 +255,7 @@
             <div class="arena-topic-wrap">
               <span class="arena-label">موضوع مسابقه:</span>
               <strong id="arena-topic-title">---</strong>
+              <span id="arena-rule" class="arena-rule" hidden><span class="arena-label">قانون:</span> <strong id="arena-rule-text"></strong></span>
             </div>
 
             <div class="arena-timer-box">
@@ -368,8 +343,6 @@
               <button type="button" class="tool-btn" data-acad="reference" title="افزودن منبع">منبع</button>
               <button type="button" class="tool-btn" data-acad="template" title="درج قالب کامل مقاله">قالب کامل</button>
             </div>
-
-            <div id="micro-limit-bar" class="micro-limit-bar" hidden></div>
 
             <textarea
               id="book-editor"

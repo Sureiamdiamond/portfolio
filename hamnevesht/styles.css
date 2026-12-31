@@ -1159,33 +1159,6 @@ body.focus-mode .arena-layout { grid-template-columns: 1fr; max-width: 860px; }
   margin-inline-end: 0.25rem;
 }
 
-.micro-limit-bar {
-  padding: 0.55rem 1.2rem;
-  font-size: 0.86rem;
-  font-weight: 700;
-  background: var(--accent-soft);
-  color: var(--accent);
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.micro-limit-bar.ok {
-  background: var(--success-soft);
-  color: var(--success);
-}
-
-.micro-limit-bar.over {
-  background: rgba(220, 38, 38, 0.14);
-  color: #dc2626;
-}
-
-[data-theme="dark"] .micro-limit-bar.over {
-  color: #f87171;
-}
-
 /* Profile, Achievements & History */
 .auth-actions {
   display: flex;
@@ -1530,13 +1503,10 @@ body[data-view="arena"] .site-header { position: static; }
 }
 .lobby-hero h1 { margin: 0 0 0.9rem; font-size: clamp(2.2rem, 5vw, 3.5rem); text-wrap: balance; }
 .hero-desc { margin: 0; font-size: 1.1rem; line-height: 1.9; max-width: 46ch; color: var(--hero-muted); }
-.hero-actions, .auth-gate-actions { display: flex; flex-wrap: wrap; gap: 0.7rem; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 0.7rem; }
 .hero-actions { margin-top: 1.7rem; }
-.hero-note { margin: 1rem 0 0; font-size: 0.88rem; color: var(--hero-muted); }
 .btn-on-blue { background: #fff; color: #1a3687; }
 .btn-on-blue:hover { background: #e6ecfb; }
-.btn-link-on-blue { background: transparent; color: #fff; border-color: rgba(255, 255, 255, 0.45); }
-.btn-link-on-blue:hover { border-color: #fff; }
 .invite-note {
   margin: 1.2rem 0 0;
   padding: 0.75rem 1rem;
@@ -1588,8 +1558,8 @@ body[data-view="arena"] .site-header { position: static; }
 /* Signed in: the two forms come first, the pitch steps back */
 [data-auth="user"] .race-sheet,
 [data-auth="user"] .invite-note,
+[data-auth="user"] #hero-room-btn,
 [data-auth="user"] .hero-desc,
-[data-auth="user"] .hero-note,
 [data-auth="user"] .lobby-about { display: none; }
 [data-auth="user"] .hero-grid { grid-template-columns: 1fr; padding-block: 1.8rem 5.5rem; }
 [data-auth="user"] .lobby-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
@@ -1609,10 +1579,9 @@ body[data-view="arena"] .site-header { position: static; }
 .steps, .modes { margin: 0; padding: 0; list-style: none; }
 .steps li, .modes > div { padding: 1rem 0; border-top: 1px solid var(--border); }
 .steps strong { display: block; font-size: 1.05rem; }
-.steps span, .modes dd span { color: var(--text-muted); }
+.steps span { color: var(--text-muted); }
 .modes dt { font-weight: 700; font-size: 1.05rem; }
-.modes dd { margin: 0; }
-.modes dd strong { font-family: var(--display); font-weight: 400; font-size: 1.35rem; line-height: 1.2; color: var(--accent); }
+.modes dd { margin: 0; color: var(--text-muted); }
 
 /* =========================================
    Room: one calm column, ruled lines instead of boxes
@@ -1656,9 +1625,16 @@ body[data-view="arena"] .site-header { position: static; }
 .custom-topic-row:has(:disabled) { display: none; }
 
 .settings-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem 1.5rem; }
-.settings-grid .field span { font-weight: 500; color: var(--text-muted); }
+.settings-grid .field > label { font-size: 0.88rem; font-weight: 500; color: var(--text-muted); }
+.settings-grid .field { align-content: start; }
+.settings-grid .is-wide { grid-column: 1 / -1; }
 .settings-grid select { width: 100%; padding: 0; border: 0; border-radius: 0; border-bottom: 2px solid var(--border); background: transparent; font-weight: 700; cursor: pointer; }
 .settings-grid select:disabled { opacity: 1; color: var(--text); appearance: none; cursor: default; }
+.settings-grid .custom-value { width: 100%; min-width: 0; }
+.settings-grid .custom-value[hidden] { display: none; }
+.settings-grid .custom-value, .custom-time input { font-size: 1rem; }
+.custom-time { display: flex; gap: 0.6rem; }
+.custom-time > * { flex: 1; min-width: 0; }
 .settings-grid option { background: var(--surface); color: var(--text); }
 
 .lobby-chat { margin-bottom: 1.5rem; }
@@ -1682,6 +1658,7 @@ body[data-view="arena"] .site-header { position: static; }
    ========================================= */
 .arena-topbar { position: sticky; top: 0; z-index: 30; margin-bottom: 1.5rem; padding: 0.7rem 0; background: var(--hero); color: #fff; }
 .arena-topbar .arena-label, .arena-topbar .timer-label { color: var(--hero-muted); }
+.arena-rule { overflow-wrap: anywhere; }
 .arena-timer-box { background: transparent; border: 0; padding: 0; }
 .arena-timer-box strong { font-family: var(--display); font-weight: 400; font-size: 1.9rem; line-height: 1; font-variant-numeric: tabular-nums; }
 .arena-top-actions { display: flex; align-items: center; gap: 0.5rem; }
@@ -1724,9 +1701,8 @@ body[data-view="arena"] .site-header { position: static; }
 
 @media (max-width: 760px) {
   .hero-grid, .lobby-about, .lobby-cards { grid-template-columns: minmax(0, 1fr); }
-  .hero-actions, .auth-gate-actions { width: 100%; }
-  .auth-gate-actions .btn { flex: 1; }
-  .hero-actions > .btn { width: 100%; }
+  .hero-actions { width: 100%; }
+  .hero-actions > .btn { flex: 1; }
   .profile-nav-btn { max-width: 120px; overflow: hidden; }
   #logout-nav-btn { display: none; }
   .header-actions { gap: 0.3rem; }
@@ -1964,3 +1940,14 @@ button.glb-row:hover { border-color: var(--accent); }
 .book-modal .modal-actions { position: sticky; bottom: 0; padding: 0.8rem 0; margin-bottom: -1rem; background: var(--surface); }
 #book-like-btn.is-liked { opacity: 0.6; }
 @media (prefers-reduced-motion: reduce) { .book { transition: none; } }
+
+/* Switched off in the admin panel (body data-off, set in app.js) */
+[data-off~="rooms"] #hero-room-btn,
+[data-off~="rooms"] .card-host,
+[data-off~="solo"] #start-demo-btn,
+[data-off~="signup"] #tab-signup,
+[data-off~="publish"] #modal-publish-btn,
+[data-off~="ownTopic"] .custom-topic-row,
+[data-off~="chat"] #lobby-chat,
+[data-off~="twist"] #send-twist-btn { display: none; }
+[data-off~="rooms"] .lobby-cards { grid-template-columns: minmax(0, 1fr); }
