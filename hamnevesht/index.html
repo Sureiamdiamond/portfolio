@@ -10,10 +10,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=48">
+  <link rel="stylesheet" href="styles.css?v=49">
   <script src="peerjs.min.js?v=1.5.4" defer></script>
   <script src="book-pdf.js?v=1" defer></script>
-  <script src="app.js?v=51" defer></script>
+  <script src="app.js?v=52" defer></script>
 </head>
 <body data-view="lobby" data-auth="guest">
   <header class="site-header">
@@ -263,13 +263,21 @@
               <strong id="arena-timer" dir="ltr">15:00</strong>
             </div>
 
-            <div class="arena-top-actions">
-              <button type="button" id="send-twist-btn" class="btn btn-outline btn-sm" title="ارسال چالش ناگهانی برای همه">⚡ چالش ناگهانی</button>
-              <button type="button" id="arena-copy-link-btn" class="btn btn-outline btn-sm">کپی لینک اتاق</button>
-              <button type="button" id="focus-mode-btn" class="btn btn-outline btn-sm">حالت تمرکز</button>
-              <button type="button" id="export-book-btn" class="btn btn-outline btn-sm">دانلود کتاب</button>
-              <button type="button" id="finish-match-btn" class="btn btn-primary btn-sm">پایان مسابقه</button>
-              <button type="button" id="arena-leave-btn" class="btn btn-outline btn-sm">ترک اتاق</button>
+            <!-- Phones only: folds the race buttons away to leave more room for writing -->
+            <button type="button" id="arena-tools-toggle" class="arena-tools-toggle" aria-expanded="true" aria-controls="arena-tools" aria-label="بستن دکمه‌ها">
+              <span class="tools-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+              <span class="tools-label" aria-hidden="true"><span class="when-open">بستن دکمه‌ها</span><span class="when-closed">باز کردن دکمه‌ها</span></span>
+            </button>
+
+            <div id="arena-tools" class="arena-tools">
+              <div class="arena-top-actions">
+                <button type="button" id="send-twist-btn" class="btn btn-outline btn-sm" title="ارسال چالش ناگهانی برای همه">⚡ چالش ناگهانی</button>
+                <button type="button" id="arena-copy-link-btn" class="btn btn-outline btn-sm">کپی لینک اتاق</button>
+                <button type="button" id="focus-mode-btn" class="btn btn-outline btn-sm">حالت تمرکز</button>
+                <button type="button" id="export-book-btn" class="btn btn-outline btn-sm">دانلود کتاب</button>
+                <button type="button" id="finish-match-btn" class="btn btn-primary btn-sm">پایان مسابقه</button>
+                <button type="button" id="arena-leave-btn" class="btn btn-outline btn-sm">ترک اتاق</button>
+              </div>
             </div>
           </div>
         </div>

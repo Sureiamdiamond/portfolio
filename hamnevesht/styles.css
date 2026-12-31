@@ -1951,3 +1951,41 @@ button.glb-row:hover { border-color: var(--accent); }
 [data-off~="chat"] #lobby-chat,
 [data-off~="twist"] #send-twist-btn { display: none; }
 [data-off~="rooms"] .lobby-cards { grid-template-columns: minmax(0, 1fr); }
+
+/* Phones: the race buttons fold into one small button beside the clock */
+.arena-tools { display: contents; }
+.arena-tools-toggle { display: none; }
+@media (max-width: 720px) {
+  .arena-topbar-inner { row-gap: 0; }
+  .arena-topic-wrap { flex-basis: 100%; margin-bottom: 0.5rem; }
+  .arena-tools-toggle { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 40px; margin-inline-start: auto; padding: 0 0.7rem; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 0.82rem; font-weight: 600; cursor: pointer; transition: background-color 0.25s ease; }
+  .arena-tools-toggle:active { background: rgba(255, 255, 255, 0.26); }
+  .arena-tools-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+  /* Six dots stand for the six buttons; while the buttons are out they form an "up" arrow */
+  .tools-icon { position: relative; flex: none; width: 18px; height: 12px; }
+  .tools-icon i { position: absolute; top: 4px; left: 7px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; transform: translate(var(--ax), var(--ay)); transition: transform 0.4s cubic-bezier(0.3, 1.4, 0.5, 1), background-color 0.3s ease; }
+  .tools-icon i:nth-child(1) { --ax: -7px; --ay: 3px; --dx: -7px; --dy: -4px; }
+  .tools-icon i:nth-child(2) { --ax: -3.5px; --ay: 0; --dx: 0; --dy: -4px; }
+  .tools-icon i:nth-child(3) { --ax: 0; --ay: -3px; --dx: 7px; --dy: -4px; }
+  .tools-icon i:nth-child(4) { --ax: 0; --ay: -3px; --dx: -7px; --dy: 4px; }
+  .tools-icon i:nth-child(5) { --ax: 3.5px; --ay: 0; --dx: 0; --dy: 4px; }
+  .tools-icon i:nth-child(6) { --ax: 7px; --ay: 3px; --dx: 7px; --dy: 4px; }
+  .tools-closed .tools-icon i { transform: translate(var(--dx), var(--dy)); }
+  .tools-closed .tools-icon i:nth-child(5) { background: #ff8a63; }
+
+  .tools-label { display: grid; white-space: nowrap; }
+  .tools-label > span { grid-area: 1 / 1; text-align: center; transition: opacity 0.25s ease; }
+  .tools-label .when-closed, .tools-closed .tools-label .when-open { opacity: 0; }
+  .tools-closed .tools-label .when-closed { opacity: 1; }
+
+  .arena-tools { display: grid; grid-template-rows: 1fr; width: 100%; transition: grid-template-rows 0.38s cubic-bezier(0.3, 0.8, 0.3, 1), visibility 0s; }
+  .arena-tools .arena-top-actions { min-height: 0; padding-block: 0.5rem 2px; overflow: hidden; transition: padding 0.38s ease; }
+  .arena-tools .btn { transition: transform 0.34s cubic-bezier(0.3, 0.8, 0.3, 1), opacity 0.26s ease; }
+  .tools-closed .arena-tools { grid-template-rows: 0fr; visibility: hidden; transition-delay: 0.08s, 0.46s; }
+  .tools-closed .arena-tools .arena-top-actions { padding-block: 0; }
+  .tools-closed .arena-tools .btn { opacity: 0; transform: translate(var(--fold-x, -40px), -34px) scale(0.35); }
+  [dir="ltr"] .arena-tools { --fold-x: 40px; }
+  .arena-tools .btn:nth-child(3n + 2) { transition-delay: 0.04s; }
+  .arena-tools .btn:nth-child(3n + 1) { transition-delay: 0.08s; }
+}

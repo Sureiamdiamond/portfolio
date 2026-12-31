@@ -3032,6 +3032,20 @@ document.getElementById("focus-mode-btn").addEventListener("click", (e) => {
   e.target.textContent = on ? "خروج از حالت تمرکز" : "حالت تمرکز";
 });
 
+// Phones: fold the race buttons into one small button, and remember the choice
+const arenaToolsToggle = document.getElementById("arena-tools-toggle");
+function setArenaToolsOpen(open) {
+  viewArena.classList.toggle("tools-closed", !open);
+  arenaToolsToggle.setAttribute("aria-expanded", String(open));
+  arenaToolsToggle.setAttribute("aria-label", open ? "بستن دکمه‌ها" : "باز کردن دکمه‌ها");
+}
+arenaToolsToggle.addEventListener("click", () => {
+  const open = viewArena.classList.contains("tools-closed");
+  setArenaToolsOpen(open);
+  try { localStorage.setItem("hamnevesht_tools", open ? "open" : "closed"); } catch {}
+});
+setArenaToolsOpen(localStorage.getItem("hamnevesht_tools") !== "closed");
+
 // Export book as Markdown
 function bookDetails(snap) {
   const chapters = snap.chapters || [];
@@ -4629,6 +4643,8 @@ PDF، برای خواندن و چاپ|PDF, to read and print
 بله، برگرد به صفحه اصلی|Yes, go home
 بله، خروج از حساب|Yes, log out
 حالت تمرکز|Focus Mode
+بستن دکمه‌ها|Hide buttons
+باز کردن دکمه‌ها|Show buttons
 خروج|Log out
 خروج از حالت تمرکز|Exit focus
 در حال بارگذاری…|Loading…
