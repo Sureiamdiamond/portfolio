@@ -623,7 +623,7 @@ async function renderMyStories() {
     row.innerHTML = `
       <span class="history-main"><strong dir="auto"></strong>
         <span class="history-meta"><span>${Number(st.word_count) || 0} کلمه</span><span>❤️ ${Number(st.likes) || 0}</span></span></span>
-      <span class="my-story-tick"><input type="checkbox" ${Number(st.hidden) || Number(st.blocked) ? "" : "checked"} ${Number(st.blocked) ? "disabled" : ""}> <span>${Number(st.blocked) ? "مدیر سایت پنهانش کرده" : "نمایش در گالری"}</span></span>`;
+      <span class="my-story-tick"><input type="checkbox" ${Number(st.hidden) || Number(st.blocked) ? "" : "checked"} ${Number(st.blocked) ? "disabled" : ""}> <span>${Number(st.blocked) ? (Number(st.reviewed) ? "مدیر سایت پنهانش کرده" : "در انتظار بررسی مدیر") : "نمایش در گالری"}</span></span>`;
     row.querySelector("strong").textContent = st.title;
     const box = row.querySelector("input");
     box.addEventListener("change", async () => {
@@ -644,6 +644,7 @@ async function renderMyStories() {
 }
 
 function renderProfileView() {
+  document.getElementById("profile-masked").hidden = !remoteAuth.user?.masked;
   const profile = loadProfile();
   const history = loadHistory();
   const totalWords = sumHistoryWords(history);
@@ -1374,7 +1375,8 @@ document.getElementById("start-demo-btn").addEventListener("click", () => {
 });
 
 // Incoming P2P / Broadcast Messages
-function handleIncomingMessage(msg) {
+function handleIncomingMessage(raw) {
+  const msg = cleanMessage(raw);
   if (state.joining) {
     if (msg.type === "room_full" && (!msg.target || msg.target === state.myPlayerId)) {
       joinFailed("join_full");
@@ -1660,11 +1662,55 @@ document.getElementById("setting-max-players").addEventListener("change", (e) =>
   syncRoomSettings();
 });
 
+// ---- Word filter ----
+// The room is peer to peer, so names, topics and chat are filtered here, with the patterns the server sends with "me".
+const wordFilter = { allow: null, red: null };
+
+function takeWordFilter(patterns) {
+  for (const key of ["allow", "red"]) {
+    try { wordFilter[key] = patterns?.[key] ? new RegExp(patterns[key], "gu") : null; } catch { wordFilter[key] = null; }
+  }
+}
+
+// Same steps as plainText and spelledOut in api.php
+const plainText = (text) => String(text).toLowerCase()
+  .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u0640\u00AD\u200B\u200D-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "")
+  .replace(/[يىئكۀةأإؤ]/g, (ch) => ({ "ي": "ی", "ى": "ی", "ئ": "ی", "ك": "ک", "ۀ": "ه", "ة": "ه", "أ": "ا", "إ": "ا", "ؤ": "و" })[ch]);
+const spelledOut = (text) => (text.match(/(?:^|[^\p{L}\p{N}])\p{L}(?:[\s\u200c.,_*|~+-]{1,3}\p{L}(?![\p{L}\p{N}])){2,}/gu) || [])
+  .map((part) => part.replace(/[^\p{L}]+/gu, "")).join("\n");
+
+// What someone else sends is shown with the banned words starred out; clean text comes back untouched.
+function cleanText(value) {
+  if (!wordFilter.red || typeof value !== "string") return value;
+  const plain = plainText(value);
+  // Allowed phrases are set aside as private-use characters, then put back
+  const kept = [];
+  const open = wordFilter.allow
+    ? plain.replace(wordFilter.allow, (all, before, phrase) => `${before}${String.fromCharCode(0xE000 + kept.push(phrase) - 1)}`)
+    : plain;
+  if (kept.length > 6000) return value;
+  const starred = open.replace(wordFilter.red, (all, before, word) => `${before}${"*".repeat([...word].length)}`);
+  if (starred !== open) return starred.replace(/[\uE000-\uF8FF]/g, (ch) => kept[ch.charCodeAt(0) - 0xE000] ?? ch);
+  const spelled = spelledOut(open);
+  return spelled && spelled.replace(wordFilter.red, "") !== spelled ? "***" : value;
+}
+const isClean = (text) => cleanText(text) === text;
+const NOT_ALLOWED = "این متن کلمه‌ای دارد که در هم‌نوشت مجاز نیست. تغییرش بده.";
+
+function cleanMessage(msg) {
+  if (!msg || typeof msg !== "object") return msg;
+  const out = { ...msg };
+  for (const key of ["guestName", "author", "topic", "rule"]) if (key in out) out[key] = cleanText(out[key]);
+  if (out.type === "chat_message") out.text = cleanText(out.text);
+  if (Array.isArray(out.players)) out.players = out.players.map((p) => ({ ...p, name: cleanText(p?.name) }));
+  return out;
+}
+
 // Room settings: a list of suggestions, plus the host's own value. Guests only read them.
 // The admin panel sets these; the server sends the real ones with "me".
 const site = {
   ownRule: true, ownWords: true, ownTime: true, ownTopic: true, chat: true, twist: true,
-  rooms: true, solo: true, signup: true, publish: true, likes: true, maxWords: 5000, maxDays: 7
+  rooms: true, solo: true, signup: true, publish: true, likes: true, report: true, maxWords: 5000, maxDays: 7
 };
 const maxMinutes = () => site.maxDays * 1440;
 // A few examples; anything else up to the ceiling is typed in. The lowest ceilings are 100 words and 1 day.
@@ -1791,7 +1837,9 @@ function syncSettingsSoon() {
 }
 
 document.getElementById("custom-rule").addEventListener("input", (e) => {
-  setRule(e.target.value.trim());
+  const typed = e.target.value.trim();
+  setRule(isClean(typed) ? typed : "");
+  if (!isClean(typed)) showToast(NOT_ALLOWED);
   renderSettings();
   syncSettingsSoon();
 });
@@ -1852,7 +1900,9 @@ $E = mc^2$
 
 // Typing a topic selects it and clears the ready one; emptying the field brings the ready one back
 document.getElementById("custom-topic-input").addEventListener("input", (e) => {
-  state.selectedTopic = e.target.value.trim() || lastReadyTopic;
+  const typed = e.target.value.trim();
+  if (!isClean(typed)) showToast(NOT_ALLOWED);
+  state.selectedTopic = (isClean(typed) && typed) || lastReadyTopic;
   renderTopics();
   clearTimeout(customTopicTimer);
   customTopicTimer = setTimeout(syncRoomSettings, 300);
@@ -1864,6 +1914,7 @@ document.getElementById("apply-custom-topic-btn").addEventListener("click", () =
   const input = document.getElementById("custom-topic-input");
   const val = input.value.trim();
   if (!val) return;
+  if (!isClean(val)) { showToast(NOT_ALLOWED); return; }
   state.selectedTopic = val;
   renderTopics();
   syncRoomSettings();
@@ -2344,7 +2395,7 @@ document.getElementById("profile-form").addEventListener("submit", async (e) => 
   const name = document.getElementById("profile-name-input").value.trim();
   const bio = document.getElementById("profile-bio-input").value.trim();
   if (!name) return;
-  const before = remoteAuth.user?.email || "";
+  const before = { ...remoteAuth.user };
   const typedEmail = document.getElementById("profile-email-input").value.trim().toLowerCase();
   if (remoteAuth.enabled && typedEmail !== savedProfileEmail()) {
     saveEmailChange(typedEmail, name, bio);
@@ -2359,7 +2410,8 @@ document.getElementById("profile-form").addEventListener("submit", async (e) => 
   try {
     await saving;
   } catch (err) {
-    if (remoteAuth.user) remoteAuth.user.email = before;
+    if (remoteAuth.user) Object.assign(remoteAuth.user, { name: before.name, bio: before.bio, avatar: before.avatar });
+    syncProfileHeaderAndInputs();
     renderProfileView();
     showToast(err.message);
     return;
@@ -3368,6 +3420,7 @@ window.addEventListener("beforeunload", (e) => {
     remoteAuth.user = me.user || null;
     remoteAuth.history = me.history || [];
     if (me.site) Object.assign(site, me.site);
+    takeWordFilter(me.filter);
     if (Array.isArray(me.rules)) offeredRules = me.rules.filter((id) => id in RULES);
   } catch {
     remoteAuth.enabled = false;
@@ -3771,6 +3824,7 @@ document.getElementById("lobby-chat-form")?.addEventListener("submit", (e) => {
   const input = document.getElementById("lobby-chat-input");
   const text = input.value.trim();
   if (!text) return;
+  if (!isClean(text)) { showToast(NOT_ALLOWED); return; }
   input.value = "";
   appendChatMessage(state.myName || "شما", text, true);
   sendPeerMessage({ type: "chat_message", author: state.myName || "نویسنده", text });
@@ -4052,7 +4106,7 @@ document.getElementById("modal-publish-btn")?.addEventListener("click", async ()
   const title = (state.bookTitle || state.selectedTopic || "داستان هم‌نوشت").trim();
   if (remoteAuth.enabled) {
     try {
-      await apiRequest("publish_story", {
+      const res = await apiRequest("publish_story", {
         title,
         topic: state.selectedTopic,
         content,
@@ -4061,7 +4115,7 @@ document.getElementById("modal-publish-btn")?.addEventListener("click", async ()
         wordCount: state.myWords
       });
       document.getElementById("modal-publish-btn").disabled = true;
-      showToast("داستانت در گالری عمومی هم‌نوشت منتشر شد! 🌐");
+      showToast(res.held ? "داستانت ذخیره شد. بعد از بررسی مدیر در گالری دیده می‌شود." : "داستانت در گالری عمومی هم‌نوشت منتشر شد! 🌐");
     } catch (err) {
       showToast(err.message);
     }
@@ -4070,6 +4124,7 @@ document.getElementById("modal-publish-btn")?.addEventListener("click", async ()
   }
 });
 
+const REPORT_BUTTON = `<button type="button" class="report-btn" title="گزارش" aria-label="گزارش"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 2.500 20h19L12 3.500zM12 10v4.500M12 17.300v.1"/></svg></button>`;
 const plainStory = (content) => String(content).replace(/^#{1,6}\s+/gm, "").replace(/\*\*/g, "").replace(/^\*\*\*$/gm, "٭ ٭ ٭");
 
 async function loadGalleryView() {
@@ -4136,7 +4191,9 @@ async function loadGalleryView() {
         </div>
         <p class="gallery-story-body"></p>
         <button type="button" class="btn btn-outline btn-sm" data-like-id="${Number(st.id)}" title="برای دیدن لایک‌کننده‌ها نگه دار">❤️ <span>${Number(st.likes) || 0}</span></button>
+        ${REPORT_BUTTON}
       `;
+      card.querySelector(".report-btn").addEventListener("click", () => openReport("story", Number(st.id)));
       card.querySelector("h4").textContent = st.title;
       card.querySelector("h4").dir = card.querySelector(".gallery-story-body").dir = "auto";
       const body = card.querySelector(".gallery-story-body");
@@ -4206,6 +4263,33 @@ async function loadGalleryView() {
     } catch {}
   });
   document.getElementById("likers-close-btn").addEventListener("click", () => modal.close());
+}
+
+// ---- Reports ----
+{
+  const modal = document.getElementById("report-modal");
+  let target = null;
+  // Outside this block: the gallery, a book and a profile all open it.
+  window.openReport = (kind, id) => {
+    if (!loadProfile()) { openAuthModal(site.signup ? "signup" : "login"); return; }
+    target = { kind, id };
+    document.getElementById("report-form").reset();
+    modal.showModal();
+  };
+  document.getElementById("report-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    try {
+      await apiRequest("report", { ...target, reason: form.elements["report-reason"].value, note: document.getElementById("report-note").value.trim() });
+      showToast("گزارشت ثبت شد. ممنون.");
+    } catch (err) {
+      showToast(err.message === "API_UNAVAILABLE" ? "ارتباط برقرار نشد. کمی بعد دوباره امتحان کن." : err.message);
+    }
+    modal.close();
+  });
+  document.getElementById("report-close-btn").addEventListener("click", () => modal.close());
+  document.getElementById("book-report-btn").addEventListener("click", () => openReport("story", Number(shownBook.id)));
+  document.getElementById("person-report-btn").addEventListener("click", () => openReport("profile", shownPerson.id));
 }
 
 // ---- Another writer's profile ----
@@ -4685,6 +4769,27 @@ PDF، برای خواندن و چاپ|PDF, to read and print
 چند بار پشت هم اشتباه وارد شد. ۱۵ دقیقه دیگر امتحان کن.|Too many wrong tries. Wait 15 minutes.
 تأیید و ساخت حساب|Confirm and create account
 مدیر سایت پنهانش کرده|Hidden by the site admin
+در انتظار بررسی مدیر|Waiting for the admin's review
+داستانت ذخیره شد. بعد از بررسی مدیر در گالری دیده می‌شود.|Saved. It will appear in the gallery after the admin reviews it.
+این متن کلمه‌ای دارد که در هم‌نوشت مجاز نیست. تغییرش بده.|This text has a word that isn't allowed here. Please change it.
+نام و معرفی‌ات تا بررسی مدیر برای دیگران پنهان است.|Others can't see your name and bio until the admin reviews them.
+گزارش|Report
+گزارش پروفایل|Report profile
+چرا این را گزارش می‌کنی؟|Why are you reporting this?
+تهدید یا آزار|Threats or harassment
+تبلیغ|Advertising
+کپی از نوشتهٔ کس دیگر|Copied from someone else
+توضیح (اختیاری)|Details (optional)
+وقتی چند نفر مختلف گزارش کنند، تا بررسی مدیر پنهان می‌شود. نامت به نویسنده نشان داده نمی‌شود.|When several people report it, it stays hidden until the admin reviews it. The writer won't see your name.
+فرستادن گزارش|Send report
+فحش یا توهین|Swearing or insults
+محتوای جنسی|Sexual content
+سیاسی|Political
+چیز دیگر|Something else
+گزارشت ثبت شد. ممنون.|Report sent. Thank you.
+این مال خودت است.|This one is yours.
+امروز زیاد گزارش داده‌ای. فردا دوباره امتحان کن.|Too many reports today. Try again tomorrow.
+گزارش فعلاً بسته است.|Reporting is off for now.
 خروج از اتاق میزبان|Leave your room
 خروج از اتاق مسابقه|Leave the race
 با خروج از اتاق، اتصال زنده برای رقیب متوقف می‌شود. آیا مطمئنی می‌خواهی خارج شوی؟|The others lose the live connection when you leave. Leave anyway?

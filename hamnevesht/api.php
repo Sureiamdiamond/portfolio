@@ -66,6 +66,7 @@ function formatUserRow(array $row): array {
     'bio' => $row['bio'],
     'avatar' => $row['avatar'],
     'isPrivate' => !empty($row['is_private']),
+    'masked' => !empty($row['masked']),
     'unlockedAchievements' => is_array($ach) ? $ach : [],
     'createdAt' => (int)$row['created_at'],
     'updatedAt' => (int)$row['updated_at'],
@@ -117,6 +118,10 @@ function ensureUserSchema(PDO $pdo): void {
   if (!$pdo->query("SHOW COLUMNS FROM hamghalam_users LIKE 'is_private'")->fetch()) {
     $pdo->exec('ALTER TABLE hamghalam_users ADD COLUMN is_private TINYINT(1) NOT NULL DEFAULT 0');
   }
+  if (!$pdo->query("SHOW COLUMNS FROM hamghalam_users LIKE 'masked'")->fetch()) {
+    $pdo->exec('ALTER TABLE hamghalam_users ADD COLUMN masked TINYINT(1) NOT NULL DEFAULT 0');
+  }
+  ensureFlagColumns($pdo, 'hamghalam_users');
   $ready = true;
 }
 
@@ -421,9 +426,11 @@ const SITE_SWITCHES = [
   'ownRule' => 'قانون دلخواه میزبان', 'ownWords' => 'ورود دستی تعداد کلمه', 'ownTime' => 'ورود دستی زمان', 'ownTopic' => 'موضوع دلخواه',
   'chat' => 'گفتگوی اتاق', 'twist' => 'چالش ناگهانی',
   'rooms' => 'ساخت اتاق', 'solo' => 'فردنویسی', 'signup' => 'ثبت‌نام', 'publish' => 'انتشار در گالری', 'likes' => 'لایک گالری',
+  'filter' => 'فیلتر کلمه‌ها', 'report' => 'گزارش کاربران',
 ];
 // name => [label, smallest, largest, value until the admin changes it]
-const SITE_LIMITS = ['maxWords' => ['سقف کلمه', 100, 10000, 5000], 'maxDays' => ['سقف زمان (روز)', 1, 30, 7]];
+const SITE_LIMITS = ['maxWords' => ['سقف کلمه', 100, 10000, 5000], 'maxDays' => ['سقف زمان (روز)', 1, 30, 7],
+  'reports' => ['تعداد گزارش برای پنهان شدن', 2, 20, 5]];
 
 function siteSettings(PDO $pdo): array {
   try {
@@ -440,28 +447,158 @@ function siteSettings(PDO $pdo): array {
 function saveSetting(PDO $pdo, string $name, array $value): void {
   $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_settings (
     name VARCHAR(40) NOT NULL PRIMARY KEY,
-    value VARCHAR(2000) NOT NULL
+    value MEDIUMTEXT NOT NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
-  $pdo->prepare('REPLACE INTO hamghalam_settings (name, value) VALUES (?, ?)')->execute([$name, json_encode($value)]);
+  // Tables from before the word filter hold 2000 characters, too few for its lists.
+  if (stripos((string)$pdo->query("SHOW COLUMNS FROM hamghalam_settings LIKE 'value'")->fetch()['Type'], 'varchar') === 0) {
+    $pdo->exec('ALTER TABLE hamghalam_settings MODIFY value MEDIUMTEXT NOT NULL');
+  }
+  $pdo->prepare('REPLACE INTO hamghalam_settings (name, value) VALUES (?, ?)')->execute([$name, json_encode($value, JSON_UNESCAPED_UNICODE)]);
+}
+
+// ---- Word filter and reports ----
+// The lists start as words.php; a category the admin has edited is saved in the setting "words".
+const ZWNJ = "\u{200C}";
+const WORD_LEVELS = ['red', 'yellow', 'mild'];
+const RULE_WORDS = 'این متن کلمه‌ای دارد که در هم‌نوشت مجاز نیست. تغییرش بده.';
+
+function wordLists(PDO $pdo): array {
+  static $lists = null;
+  if ($lists !== null) return $lists;
+  $lists = require __DIR__ . '/words.php';
+  try {
+    $saved = json_decode((string)$pdo->query("SELECT value FROM hamghalam_settings WHERE name = 'words'")->fetchColumn(), true) ?: [];
+  } catch (PDOException $e) {
+    $saved = []; // the table appears with the first change
+  }
+  foreach ($lists as $key => $list) {
+    $mine = $saved[$key] ?? [];
+    $lists[$key]['on'] = (bool)($mine['on'] ?? true);
+    $lists[$key]['edited'] = isset($mine['red']);
+    foreach (WORD_LEVELS as $level) $lists[$key][$level] = $mine[$level] ?? $list[$level];
+  }
+  return $lists;
+}
+
+// One spelling for letters that look alike. app.js (plainText) does the same for the chat.
+function plainText(string $text): string {
+  $text = mb_strtolower(mb_scrub($text, 'UTF-8'), 'UTF-8');
+  $text = preg_replace('/[\x{0610}-\x{061A}\x{064B}-\x{065F}\x{0670}\x{0640}\x{00AD}\x{200B}\x{200D}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FEFF}]/u', '', $text);
+  return strtr($text, ['ي' => 'ی', 'ى' => 'ی', 'ئ' => 'ی', 'ك' => 'ک', 'ۀ' => 'ه', 'ة' => 'ه', 'أ' => 'ا', 'إ' => 'ا', 'ؤ' => 'و']);
+}
+
+// "ک.ی.ر" or "f u c k": three or more single letters in a row are read as one word as well.
+function spelledOut(string $text): string {
+  if (!preg_match_all('/(?<![\p{L}\p{N}])\p{L}(?:[\s' . ZWNJ . '.,_*|~+-]{1,3}\p{L}(?![\p{L}\p{N}])){2,}/u', $text, $found)) return '';
+  return implode("\n", array_map(fn($part) => preg_replace('/[^\p{L}]+/u', '', $part), $found[0]));
+}
+
+// The pattern for one entry. It uses only what PHP and browsers read the same way.
+function wordPattern(string $word): string {
+  $word = trim(preg_replace('/\s+/u', ' ', plainText($word)));
+  $same = ['س' => '[سصث]', 'ز' => '[زذضظ]', 'ت' => '[تط]', 'ق' => '[قغ]', 'ض' => '[زذضظ]'];
+  $masks = ['a' => '[a@*]', 'e' => '[e3*]', 'i' => '[i1!*]', 'o' => '[o0*]', 'u' => '[u*]', 's' => '[s$*]'];
+  $letters = preg_split('//u', $word, -1, PREG_SPLIT_NO_EMPTY);
+  $out = '';
+  foreach ($letters as $i => $c) {
+    if ($c === ' ') $out .= '[\s' . ZWNJ . '._-]*';
+    elseif ($c === ZWNJ) $out .= '[' . ZWNJ . '._-]*';
+    elseif (!preg_match('/[\p{L}\p{N}]/u', $c)) continue;
+    // The first and last letters of a Latin word stay literal, so "***" never matches.
+    elseif (isset($masks[$c]) && $i > 0 && $i < count($letters) - 1) $out .= $masks[$c] . '+';
+    else $out .= ($same[$c] ?? $c) . '+';
+  }
+  if ($out === '') return '';
+  if (preg_match('/(?:s|x|ch|sh)$/', $word)) return $out . '(?:es)?';
+  if (preg_match('/[a-z]$/', $word)) return $out . 's?';
+  $joined = mb_strlen($word) >= 4 ? '|هایی|های|ها|ان|ی|ت|ش' : '|هایی|های|ها';
+  return $out . '(?:' . ZWNJ . '(?:هایی|های|ها|ام|ات|اش|ای|ان)' . $joined . ')?';
+}
+
+// Whole words only: «متلاشی» is not «لاشی». Longer entries go first, so the reason names the whole phrase.
+function listPattern(array $words): string {
+  usort($words, fn($a, $b) => mb_strlen($b) <=> mb_strlen($a));
+  $parts = array_filter(array_map('wordPattern', $words));
+  return $parts ? '(^|[^\p{L}\p{N}])(' . implode('|', $parts) . ')(?![\p{L}\p{N}])' : '';
+}
+
+// Every enabled category's words, for the chat, which never passes through the server. Only stories may use the softer ones.
+function chatFilter(PDO $pdo): array {
+  if (!siteSettings($pdo)['filter']) return ['allow' => '', 'red' => ''];
+  $lists = wordLists($pdo);
+  $red = [];
+  foreach ($lists as $key => $list) if ($key !== 'allow' && $list['on']) $red = array_merge($red, $list['red'], $list['yellow'], $list['mild']);
+  return ['allow' => $lists['allow']['on'] ? listPattern($lists['allow']['red']) : '', 'red' => listPattern($red)];
+}
+
+// Returns [level, note]: level is '', 'mild', 'yellow' or 'red', and the note names the words for the admin.
+// Only a story gets the softer levels; anywhere else every listed word is red.
+function checkText(PDO $pdo, string $text, bool $story): array {
+  if (!siteSettings($pdo)['filter']) return ['', ''];
+  $lists = wordLists($pdo);
+  $text = plainText($text);
+  $text .= "\n" . spelledOut($text);
+  if ($lists['allow']['on'] && ($allow = listPattern($lists['allow']['red'])) !== '') {
+    $text = preg_replace("/{$allow}/u", '$1|', $text) ?? $text;
+  }
+  foreach (WORD_LEVELS as $level) {
+    $notes = [];
+    foreach ($lists as $key => $list) {
+      if ($key === 'allow' || !$list['on'] || ($pattern = listPattern($list[$level])) === '') continue;
+      $hits = preg_match_all("/{$pattern}/u", $text, $found);
+      // A text that can't be checked waits for the admin instead of slipping through.
+      if ($hits === false) return ['red', 'فیلتر نتوانست این متن را بررسی کند'];
+      if ($hits) $notes[] = $list['label'] . ': ' . implode('، ', array_slice(array_unique($found[2]), 0, 5));
+    }
+    if ($notes) return [$story ? $level : 'red', mb_substr(implode(' · ', $notes), 0, 250)];
+  }
+  return ['', ''];
+}
+
+// flag: why the filter or the readers pointed at it. reviewed: the admin has decided, so nothing hides it by itself again.
+function ensureFlagColumns(PDO $pdo, string $table): void {
+  if (!$pdo->query("SHOW COLUMNS FROM {$table} LIKE 'reviewed'")->fetch()) {
+    $pdo->exec("ALTER TABLE {$table} ADD COLUMN flag VARCHAR(255) NOT NULL DEFAULT '', ADD COLUMN reviewed TINYINT(1) NOT NULL DEFAULT 0");
+  }
+}
+
+function ensureReportsTable(PDO $pdo): void {
+  $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_reports (
+    kind VARCHAR(10) NOT NULL,
+    target_id INT UNSIGNED NOT NULL,
+    user_id INT UNSIGNED NOT NULL,
+    reason VARCHAR(20) NOT NULL,
+    note VARCHAR(200) NOT NULL DEFAULT "",
+    closed TINYINT(1) NOT NULL DEFAULT 0,
+    created_at INT UNSIGNED NOT NULL,
+    PRIMARY KEY (kind, target_id, user_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+}
+
+// A masked account keeps working, but others see no name, picture or bio of its own.
+const MASKED_NAME = 'نویسنده';
+const MASKED_AVATAR = '✍️';
+function publicUser(string $alias): string {
+  return "IF({$alias}.masked = 1, '" . MASKED_NAME . "', {$alias}.name) AS name, IF({$alias}.masked = 1, '" . MASKED_AVATAR . "', {$alias}.avatar) AS avatar";
 }
 
 if ($action === 'me') {
   $uid = currentUserId();
   if (!$uid) {
-    respond(['ok' => true, 'user' => null, 'history' => [], 'rules' => enabledRules($pdo), 'site' => siteSettings($pdo)]);
+    respond(['ok' => true, 'user' => null, 'history' => [], 'rules' => enabledRules($pdo), 'site' => siteSettings($pdo), 'filter' => chatFilter($pdo)]);
   }
   $stmt = $pdo->prepare('SELECT * FROM hamghalam_users WHERE id = ?');
   $stmt->execute([$uid]);
   $user = $stmt->fetch();
   if (!$user) {
     unset($_SESSION['hamghalam_user_id']);
-    respond(['ok' => true, 'user' => null, 'history' => [], 'rules' => enabledRules($pdo), 'site' => siteSettings($pdo)]);
+    respond(['ok' => true, 'user' => null, 'history' => [], 'rules' => enabledRules($pdo), 'site' => siteSettings($pdo), 'filter' => chatFilter($pdo)]);
   }
   respond([
     'ok' => true,
     'user' => formatUserRow($user),
     'history' => fetchUserHistory($pdo, $uid),
-    'rules' => enabledRules($pdo), 'site' => siteSettings($pdo),
+    'rules' => enabledRules($pdo), 'site' => siteSettings($pdo), 'filter' => chatFilter($pdo),
   ]);
 }
 
@@ -477,6 +614,9 @@ if ($action === 'signup' && $method === 'POST') {
   // New accounts are an email address. Older accounts with a username can still log in.
   if (!$email || mb_strlen($email) > 120) respond(['ok' => false, 'error' => 'یک ایمیل درست بنویس.'], 400);
   if ($name === '' || $password === '') respond(['ok' => false, 'error' => 'لطفاً همه فیلدها را کامل کن.'], 400);
+  ensureUserSchema($pdo);
+  [$level, $flag] = checkText($pdo, "{$name}\n{$avatar}", false);
+  if ($level === 'red') respond(['ok' => false, 'error' => RULE_WORDS], 400);
   if (mb_strlen($password) < 8 || !preg_match('/[A-Z]/', $password) || !preg_match('/[a-z]/', $password)) {
     respond(['ok' => false, 'error' => RULE_PASSWORD], 400);
   }
@@ -502,10 +642,10 @@ if ($action === 'signup' && $method === 'POST') {
   $initialAch = json_encode(['first_profile']);
 
   $ins = $pdo->prepare(
-    'INSERT INTO hamghalam_users (identifier, email, name, bio, avatar, password_hash, unlocked_achievements, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    'INSERT INTO hamghalam_users (identifier, email, name, bio, avatar, password_hash, unlocked_achievements, created_at, updated_at, flag)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
   );
-  $ins->execute([$identifier, $email, $name, '', $avatar, $hash, $initialAch, $now, $now]);
+  $ins->execute([$identifier, $email, $name, '', $avatar, $hash, $initialAch, $now, $now, $flag]);
 
   $uid = (int)$pdo->lastInsertId();
 
@@ -665,6 +805,14 @@ if ($action === 'update_profile' && $method === 'POST') {
     ? json_encode(array_values(array_unique($body['unlockedAchievements'])))
     : $current['unlocked_achievements'];
   $private = isset($body['isPrivate']) ? (int)(bool)$body['isPrivate'] : (int)$current['is_private'];
+  // Only what changed is checked, so an old name never blocks other settings.
+  $flag = $current['flag'];
+  $reviewed = (int)$current['reviewed'];
+  if ([$name, $bio, $avatar] !== [$current['name'], $current['bio'], $current['avatar']]) {
+    [$level, $flag] = checkText($pdo, "{$name}\n{$bio}\n{$avatar}", false);
+    if ($level === 'red') respond(['ok' => false, 'error' => RULE_WORDS], 400);
+    $reviewed = 0;
+  }
 
   if (isset($body['email'])) {
     $email = cleanEmail($body['email']);
@@ -701,9 +849,9 @@ if ($action === 'update_profile' && $method === 'POST') {
   }
 
   $upd = $pdo->prepare(
-    'UPDATE hamghalam_users SET name = ?, bio = ?, avatar = ?, unlocked_achievements = ?, is_private = ?, updated_at = ? WHERE id = ?'
+    'UPDATE hamghalam_users SET name = ?, bio = ?, avatar = ?, unlocked_achievements = ?, is_private = ?, flag = ?, reviewed = ?, updated_at = ? WHERE id = ?'
   );
-  $upd->execute([$name ?: $current['name'], $bio, $avatar ?: '✍️', $achJson, $private, $now, $uid]);
+  $upd->execute([$name ?: $current['name'], $bio, $avatar ?: '✍️', $achJson, $private, $flag, $reviewed, $now, $uid]);
 
   $stmt->execute([$uid]);
   respond(['ok' => true, 'user' => formatUserRow($stmt->fetch())]);
@@ -807,6 +955,7 @@ function ensureGalleryTable(PDO $pdo): void {
   if (!$pdo->query("SHOW COLUMNS FROM hamghalam_gallery LIKE 'blocked'")->fetch()) {
     $pdo->exec('ALTER TABLE hamghalam_gallery ADD COLUMN blocked TINYINT(1) NOT NULL DEFAULT 0');
   }
+  ensureFlagColumns($pdo, 'hamghalam_gallery');
 }
 
 function ensureLikesTable(PDO $pdo): void {
@@ -826,7 +975,7 @@ if ($action === 'story_likers') {
   $story->execute([$id]);
   $likes = $story->fetchColumn();
   if ($likes === false) respond(['ok' => false, 'error' => 'این مورد پیدا نشد.'], 404);
-  $stmt = $pdo->prepare('SELECT u.name, u.avatar FROM hamghalam_likes l JOIN hamghalam_users u ON u.id = l.user_id
+  $stmt = $pdo->prepare('SELECT ' . publicUser('u') . ' FROM hamghalam_likes l JOIN hamghalam_users u ON u.id = l.user_id
     WHERE l.story_id = ? AND u.blocked = 0 ORDER BY l.created_at, l.user_id LIMIT 20');
   $stmt->execute([$id]);
   $people = $stmt->fetchAll();
@@ -835,14 +984,14 @@ if ($action === 'story_likers') {
 
 if ($action === 'leaderboard') {
   ensureUserSchema($pdo);
-  $sql = 'SELECT u.id, u.name, u.avatar,
+  $sql = 'SELECT u.id, ' . publicUser('u') . ',
       COALESCE(SUM(r.my_words), 0) AS total_words,
       COUNT(r.id) AS matches,
       COALESCE(SUM(CASE WHEN r.status IN ("won", "left_won", "past_won") THEN 1 ELSE 0 END), 0) AS wins
     FROM hamghalam_users u
     LEFT JOIN hamghalam_rooms r ON r.user_id = u.id
     WHERE u.blocked = 0
-    GROUP BY u.id, u.name, u.avatar
+    GROUP BY u.id, u.name, u.avatar, u.masked
     HAVING total_words > 0 AND matches > 0
     ORDER BY total_words DESC, wins DESC, matches DESC, u.id
     LIMIT 10';
@@ -854,7 +1003,7 @@ if ($action === 'leaderboard') {
 if ($action === 'public_profile') {
   ensureUserSchema($pdo);
   ensureGalleryTable($pdo);
-  $stmt = $pdo->prepare('SELECT id, name, avatar, bio, is_private, unlocked_achievements FROM hamghalam_users WHERE id = ? AND blocked = 0');
+  $stmt = $pdo->prepare('SELECT u.id, ' . publicUser('u') . ", IF(u.masked = 1, '', u.bio) AS bio, u.is_private, u.unlocked_achievements FROM hamghalam_users u WHERE u.id = ? AND u.blocked = 0");
   $stmt->execute([(int)(readJsonBody()['id'] ?? 0)]);
   $row = $stmt->fetch();
   if (!$row) respond(['ok' => false, 'error' => 'این پروفایل پیدا نشد.'], 404);
@@ -891,7 +1040,10 @@ if ($action === 'profile_book') {
 if ($action === 'gallery') {
   ensureGalleryTable($pdo);
   ensureUserSchema($pdo);
-  $stmt = $pdo->query('SELECT * FROM hamghalam_gallery WHERE hidden = 0 AND blocked = 0 AND (user_id IS NULL OR user_id NOT IN (SELECT id FROM hamghalam_users WHERE blocked = 1)) ORDER BY likes DESC, created_at DESC LIMIT 30');
+  $stmt = $pdo->query("SELECT g.id, g.user_id, IF(u.masked = 1, '" . MASKED_NAME . "', g.author_name) AS author_name, IF(u.masked = 1, '" . MASKED_AVATAR . "', g.author_avatar) AS author_avatar,
+      g.title, g.topic, g.content, g.word_count, g.likes, g.created_at
+    FROM hamghalam_gallery g LEFT JOIN hamghalam_users u ON u.id = g.user_id
+    WHERE g.hidden = 0 AND g.blocked = 0 AND (g.user_id IS NULL OR COALESCE(u.blocked, 0) = 0) ORDER BY g.likes DESC, g.created_at DESC LIMIT 30");
   respond(['ok' => true, 'stories' => $stmt->fetchAll()]);
 }
 
@@ -899,7 +1051,7 @@ if ($action === 'my_stories') {
   $uid = currentUserId();
   if (!$uid) respond(['ok' => false, 'error' => 'ابتدا وارد حساب کاربری شو.'], 401);
   ensureGalleryTable($pdo);
-  $stmt = $pdo->prepare('SELECT id, title, word_count, likes, created_at, hidden, blocked FROM hamghalam_gallery WHERE user_id = ? ORDER BY created_at DESC LIMIT 100');
+  $stmt = $pdo->prepare('SELECT id, title, word_count, likes, created_at, hidden, blocked, reviewed FROM hamghalam_gallery WHERE user_id = ? ORDER BY created_at DESC LIMIT 100');
   $stmt->execute([$uid]);
   respond(['ok' => true, 'stories' => $stmt->fetchAll()]);
 }
@@ -935,20 +1087,59 @@ if ($action === 'publish_story' && $method === 'POST') {
   if ($title === '' || $content === '') {
     respond(['ok' => false, 'error' => 'عنوان و متن داستان برای انتشار الزامی است.'], 400);
   }
-  $same = $pdo->prepare('SELECT id FROM hamghalam_gallery WHERE user_id = ? AND title = ? AND content = ? LIMIT 1');
+  $same = $pdo->prepare('SELECT id, blocked FROM hamghalam_gallery WHERE user_id = ? AND title = ? AND content = ? LIMIT 1');
   $same->execute([$uid, $title, $content]);
-  if ($found = $same->fetchColumn()) {
+  if ($found = $same->fetch()) {
     // Publishing it again puts a hidden story back.
-    $pdo->prepare('UPDATE hamghalam_gallery SET hidden = 0 WHERE id = ?')->execute([$found]);
-    respond(['ok' => true, 'id' => (int)$found]);
+    $pdo->prepare('UPDATE hamghalam_gallery SET hidden = 0 WHERE id = ?')->execute([$found['id']]);
+    respond(['ok' => true, 'id' => (int)$found['id'], 'held' => (bool)$found['blocked']]);
   }
   if (noteTry($pdo, 'publish|' . $uid, 3600)[1] > 10) {
     respond(['ok' => false, 'error' => 'در یک ساعت گذشته زیاد منتشر کرده‌ای. کمی بعد دوباره امتحان کن.'], 429);
   }
+  // Red words keep it out of the gallery until the admin has read it.
+  [$level, $flag] = checkText($pdo, "{$title}\n{$topic}\n{$content}", true);
+  if ($level === 'mild') $flag = '';
+  $held = $level === 'red';
   $now = (int)(microtime(true) * 1000);
-  $stmt = $pdo->prepare('INSERT INTO hamghalam_gallery (user_id, author_name, author_avatar, title, topic, content, word_count, likes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)');
-  $stmt->execute([$uid, $authorName, $authorAvatar, $title, $topic, $content, $wordCount, $now]);
-  respond(['ok' => true, 'id' => (int)$pdo->lastInsertId()]);
+  $stmt = $pdo->prepare('INSERT INTO hamghalam_gallery (user_id, author_name, author_avatar, title, topic, content, word_count, likes, created_at, blocked, flag) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)');
+  $stmt->execute([$uid, $authorName, $authorAvatar, $title, $topic, $content, $wordCount, $now, $held ? 1 : 0, $flag]);
+  respond(['ok' => true, 'id' => (int)$pdo->lastInsertId(), 'held' => $held]);
+}
+
+const REPORT_REASONS = ['insult' => 'فحش یا توهین', 'sexual' => 'محتوای جنسی', 'politics' => 'سیاسی', 'threat' => 'تهدید یا آزار', 'spam' => 'تبلیغ', 'copy' => 'کپی از نوشتهٔ کس دیگر', 'other' => 'چیز دیگر'];
+
+// One report per account. Enough of them hide the story, or the name, picture and bio, until the admin decides.
+if ($action === 'report' && $method === 'POST') {
+  $uid = currentUserId();
+  if (!$uid) respond(['ok' => false, 'error' => 'ابتدا وارد حساب کاربری شو.'], 401);
+  $site = siteSettings($pdo);
+  if (!$site['report']) respond(['ok' => false, 'error' => 'گزارش فعلاً بسته است.'], 403);
+  ensureGalleryTable($pdo);
+  ensureReportsTable($pdo);
+  $b = readJsonBody();
+  $id = (int)($b['id'] ?? 0);
+  $kind = (string)($b['kind'] ?? '');
+  $reason = (string)($b['reason'] ?? '');
+  if (!isset(REPORT_REASONS[$reason]) || !in_array($kind, ['story', 'profile'], true)) respond(['ok' => false, 'error' => 'درخواست نامعتبر است.'], 400);
+  $find = $pdo->prepare($kind === 'story'
+    ? 'SELECT user_id FROM hamghalam_gallery WHERE id = ? AND hidden = 0 AND blocked = 0'
+    : 'SELECT id FROM hamghalam_users WHERE id = ? AND blocked = 0');
+  $find->execute([$id]);
+  $owner = $find->fetchColumn();
+  if ($owner === false) respond(['ok' => false, 'error' => 'این مورد پیدا نشد.'], 404);
+  if ((int)$owner === $uid) respond(['ok' => false, 'error' => 'این مال خودت است.'], 400);
+  if (noteTry($pdo, 'report|' . $uid, 86400)[1] > 20) respond(['ok' => false, 'error' => 'امروز زیاد گزارش داده‌ای. فردا دوباره امتحان کن.'], 429);
+  $pdo->prepare('INSERT IGNORE INTO hamghalam_reports (kind, target_id, user_id, reason, note, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    ->execute([$kind, $id, $uid, $reason, mb_substr(trim((string)($b['note'] ?? '')), 0, 200), time()]);
+  $open = $pdo->prepare('SELECT COUNT(*) FROM hamghalam_reports r JOIN hamghalam_users u ON u.id = r.user_id WHERE r.kind = ? AND r.target_id = ? AND r.closed = 0 AND u.blocked = 0');
+  $open->execute([$kind, $id]);
+  if ((int)$open->fetchColumn() >= $site['reports']) {
+    $pdo->prepare($kind === 'story'
+      ? 'UPDATE hamghalam_gallery SET blocked = 1 WHERE id = ? AND reviewed = 0'
+      : 'UPDATE hamghalam_users SET masked = 1 WHERE id = ? AND reviewed = 0')->execute([$id]);
+  }
+  respond(['ok' => true]);
 }
 
 if ($action === 'like_story' && $method === 'POST') {
@@ -1091,6 +1282,30 @@ function ensureAdminData(PDO $pdo): void {
   ensureUserSchema($pdo);
   ensureGalleryTable($pdo);
   ensureLikesTable($pdo);
+  ensureReportsTable($pdo);
+}
+
+function closeReports(PDO $pdo, string $kind, int $id): void {
+  ensureReportsTable($pdo);
+  $pdo->prepare('UPDATE hamghalam_reports SET closed = 1 WHERE kind = ? AND target_id = ?')->execute([$kind, $id]);
+}
+
+// What waits for a decision: flagged by the filter, or reported since the last decision.
+function reviewQueue(PDO $pdo): array {
+  $reports = [];
+  foreach ($pdo->query('SELECT r.kind, r.target_id, r.reason, r.note, r.created_at, u.name FROM hamghalam_reports r JOIN hamghalam_users u ON u.id = r.user_id
+    WHERE r.closed = 0 ORDER BY r.created_at')->fetchAll() as $r) {
+    $reports[$r['kind']][(int)$r['target_id']][] = ['reason' => REPORT_REASONS[$r['reason']] ?? $r['reason'], 'note' => $r['note'], 'by' => $r['name'], 'at' => (int)$r['created_at']];
+  }
+  $open = "SELECT target_id FROM hamghalam_reports WHERE closed = 0 AND kind = ";
+  $stories = $pdo->query("SELECT id, title, author_name, content, blocked AS off, flag, reviewed FROM hamghalam_gallery
+    WHERE (flag <> '' AND reviewed = 0) OR id IN ({$open} 'story') ORDER BY created_at DESC LIMIT 200")->fetchAll();
+  $people = $pdo->query("SELECT id, name, avatar, bio, masked AS off, flag, reviewed FROM hamghalam_users
+    WHERE (flag <> '' AND reviewed = 0) OR id IN ({$open} 'profile') ORDER BY updated_at DESC LIMIT 200")->fetchAll();
+  $add = function (string $kind, array $rows) use ($reports): array {
+    return array_map(fn($row) => ['kind' => $kind, 'flag' => $row['reviewed'] ? '' : $row['flag'], 'reports' => $reports[$kind][(int)$row['id']] ?? []] + $row, $rows);
+  };
+  return array_merge($add('story', $stories), $add('profile', $people));
 }
 
 function adminTarget(PDO $pdo, int $id): array {
@@ -1196,6 +1411,7 @@ if ($action === 'admin_data') {
       FROM hamghalam_gallery ORDER BY created_at DESC LIMIT 200')->fetchAll(),
     'log' => $pdo->query('SELECT admin, what, created_at FROM hamghalam_admin_log ORDER BY id DESC LIMIT 100')->fetchAll(),
     'rules' => enabledRules($pdo), 'site' => siteSettings($pdo),
+    'queue' => reviewQueue($pdo), 'words' => wordLists($pdo),
     'twoStep' => $admin['totp_secret'] !== '',
     'backupLeft' => count(json_decode($admin['backup_codes'], true) ?: []),
   ]);
@@ -1265,16 +1481,100 @@ if ($action === 'admin_story' && $method === 'POST') {
   $title = $story->fetchColumn();
   if ($title === false) respond(['ok' => false, 'error' => 'این مورد پیدا نشد.'], 404);
   if ($op === 'hide' || $op === 'show') {
-    $pdo->prepare('UPDATE hamghalam_gallery SET blocked = ? WHERE id = ?')->execute([$op === 'hide' ? 1 : 0, $id]);
+    $pdo->prepare('UPDATE hamghalam_gallery SET blocked = ?, reviewed = 1 WHERE id = ?')->execute([$op === 'hide' ? 1 : 0, $id]);
+    closeReports($pdo, 'story', $id);
   } elseif ($op === 'delete') {
     ensureLikesTable($pdo);
     $pdo->prepare('DELETE FROM hamghalam_likes WHERE story_id = ?')->execute([$id]);
     $pdo->prepare('DELETE FROM hamghalam_gallery WHERE id = ?')->execute([$id]);
+    closeReports($pdo, 'story', $id);
   } else {
     respond(['ok' => false, 'error' => 'درخواست نامعتبر است.'], 400);
   }
   logAdmin($pdo, $name, ['hide' => 'داستان را پنهان کرد: ', 'show' => 'داستان را برگرداند: ', 'delete' => 'داستان را حذف کرد: '][$op] . $title);
   respond(['ok' => true]);
+}
+
+if ($action === 'admin_profile' && $method === 'POST') {
+  $name = requireAdmin($pdo);
+  ensureAdminData($pdo);
+  $body = readJsonBody();
+  $user = adminTarget($pdo, (int)($body['id'] ?? 0));
+  $mask = !empty($body['masked']) ? 1 : 0;
+  $pdo->prepare('UPDATE hamghalam_users SET masked = ?, reviewed = 1 WHERE id = ?')->execute([$mask, $user['id']]);
+  closeReports($pdo, 'profile', (int)$user['id']);
+  logAdmin($pdo, $name, ($mask ? 'نام و معرفی را پنهان کرد: ' : 'نام و معرفی را تأیید کرد: ') . $user['identifier']);
+  respond(['ok' => true]);
+}
+
+if ($action === 'admin_words' && $method === 'POST') {
+  $name = requireAdmin($pdo);
+  $body = readJsonBody();
+  $key = (string)($body['key'] ?? '');
+  $lists = wordLists($pdo);
+  if (!isset($lists[$key])) respond(['ok' => false, 'error' => 'درخواست نامعتبر است.'], 400);
+  $label = $lists[$key]['label'];
+  $saved = [];
+  foreach ($lists as $k => $list) {
+    $saved[$k] = ['on' => $list['on']] + ($list['edited'] ? array_intersect_key($list, array_flip(WORD_LEVELS)) : []);
+  }
+  if (isset($body['on'])) {
+    $saved[$key]['on'] = (bool)$body['on'];
+    $what = $body['on'] ? 'روشن کرد' : 'خاموش کرد';
+  } elseif (!empty($body['reset'])) {
+    $saved[$key] = ['on' => $saved[$key]['on']];
+    $what = 'به فهرست اولیه برگرداند';
+  } else {
+    foreach (WORD_LEVELS as $level) {
+      $words = preg_split('/[،,\n]+/u', mb_substr((string)($body[$level] ?? ''), 0, 30000));
+      $words = array_values(array_unique(array_filter(array_map('trim', $words), fn($w) => $w !== '')));
+      foreach ($words as $w) {
+        if (mb_strlen($w) > 60 || preg_match_all('/\p{L}/u', $w) < 2) {
+          respond(['ok' => false, 'error' => '«' . mb_substr($w, 0, 60) . '» باید دست‌کم ۲ حرف و حداکثر ۶۰ حرف داشته باشد.'], 400);
+        }
+      }
+      if (count($words) > 1000) respond(['ok' => false, 'error' => 'هر فهرست حداکثر ۱۰۰۰ کلمه جا دارد.'], 400);
+      $saved[$key][$level] = $words;
+    }
+    $what = 'ویرایش کرد';
+  }
+  saveSetting($pdo, 'words', $saved);
+  logAdmin($pdo, $name, "فهرست «{$label}» را {$what}");
+  respond(['ok' => true]);
+}
+
+if ($action === 'admin_check_text' && $method === 'POST') {
+  requireAdmin($pdo);
+  [$level, $flag] = checkText($pdo, mb_substr((string)(readJsonBody()['text'] ?? ''), 0, 20000), true);
+  respond(['ok' => true, 'level' => $level, 'flag' => $flag]);
+}
+
+// Runs the current lists over everything already published that the admin hasn't decided on.
+if ($action === 'admin_rescan' && $method === 'POST') {
+  $name = requireAdmin($pdo);
+  ensureAdminData($pdo);
+  if (!siteSettings($pdo)['filter']) respond(['ok' => false, 'error' => 'اول فیلتر کلمه‌ها را روشن کن.'], 409);
+  set_time_limit(120);
+  $found = 0;
+  $save = $pdo->prepare('UPDATE hamghalam_gallery SET flag = ?, blocked = GREATEST(blocked, ?) WHERE id = ?');
+  // By id, a few at a time: long stories don't have to fit in memory together.
+  for ($last = 0; $rows = $pdo->query("SELECT id, title, topic, content FROM hamghalam_gallery WHERE reviewed = 0 AND id > {$last} ORDER BY id LIMIT 50")->fetchAll();) {
+    foreach ($rows as $row) {
+      [$level, $flag] = checkText($pdo, "{$row['title']}\n{$row['topic']}\n{$row['content']}", true);
+      if ($level === 'mild') $level = $flag = '';
+      $save->execute([$flag, $level === 'red' ? 1 : 0, $row['id']]);
+      $found += $level !== '' ? 1 : 0;
+      $last = (int)$row['id'];
+    }
+  }
+  $save = $pdo->prepare('UPDATE hamghalam_users SET flag = ?, masked = GREATEST(masked, ?) WHERE id = ?');
+  foreach ($pdo->query('SELECT id, name, bio, avatar FROM hamghalam_users WHERE reviewed = 0')->fetchAll() as $row) {
+    [$level, $flag] = checkText($pdo, "{$row['name']}\n{$row['bio']}\n{$row['avatar']}", false);
+    $save->execute([$flag, $level === 'red' ? 1 : 0, $row['id']]);
+    $found += $level !== '' ? 1 : 0;
+  }
+  logAdmin($pdo, $name, "نوشته‌های قبلی را با فیلتر بررسی کرد: {$found} مورد");
+  respond(['ok' => true, 'found' => $found]);
 }
 
 if ($action === 'admin_delete_user' && $method === 'POST') {
@@ -1287,6 +1587,7 @@ if ($action === 'admin_delete_user' && $method === 'POST') {
   foreach (['hamghalam_gallery', 'hamghalam_rooms', 'hamghalam_resets'] as $table) {
     $pdo->prepare("DELETE FROM {$table} WHERE user_id = ?")->execute([$id]);
   }
+  $pdo->prepare("DELETE FROM hamghalam_reports WHERE user_id = ? OR (kind = 'profile' AND target_id = ?)")->execute([$id, $id]);
   $pdo->prepare('DELETE FROM hamghalam_users WHERE id = ?')->execute([$id]);
   logAdmin($pdo, $name, 'حساب را حذف کرد: ' . $user['identifier']);
   $pdo->commit();

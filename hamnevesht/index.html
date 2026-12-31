@@ -10,10 +10,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=49">
+  <link rel="stylesheet" href="styles.css?v=50">
   <script src="peerjs.min.js?v=1.5.4" defer></script>
   <script src="book-pdf.js?v=1" defer></script>
-  <script src="app.js?v=52" defer></script>
+  <script src="app.js?v=53" defer></script>
 </head>
 <body data-view="lobby" data-auth="guest">
   <header class="site-header">
@@ -391,6 +391,7 @@
             </div>
 
             <form id="profile-form" class="stack-form">
+              <p id="profile-masked" class="profile-masked" hidden>نام و معرفی‌ات تا بررسی مدیر برای دیگران پنهان است.</p>
               <div class="field">
                 <span>انتخاب تصویر</span>
                 <div class="avatar-picker" id="avatar-picker"></div>
@@ -484,6 +485,7 @@
             <div class="person-avatar" id="person-avatar" aria-hidden="true">✍️</div>
             <h1 id="person-name" dir="auto"></h1>
             <p id="person-bio" dir="auto"></p>
+            <button type="button" id="person-report-btn" class="report-btn" title="گزارش پروفایل" aria-label="گزارش پروفایل"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 2.500 20h19L12 3.500zM12 10v4.500M12 17.300v.1"/></svg></button>
           </div>
         </div>
       </div>
@@ -593,6 +595,27 @@
     </div>
   </dialog>
 
+  <dialog id="report-modal" class="modal" aria-labelledby="report-title">
+    <form id="report-form" class="modal-inner">
+      <h2 id="report-title">چرا این را گزارش می‌کنی؟</h2>
+      <div class="report-reasons">
+          <label><input type="radio" name="report-reason" value="insult" required> <span>فحش یا توهین</span></label>
+          <label><input type="radio" name="report-reason" value="sexual" required> <span>محتوای جنسی</span></label>
+          <label><input type="radio" name="report-reason" value="politics" required> <span>سیاسی</span></label>
+          <label><input type="radio" name="report-reason" value="threat" required> <span>تهدید یا آزار</span></label>
+          <label><input type="radio" name="report-reason" value="spam" required> <span>تبلیغ</span></label>
+          <label><input type="radio" name="report-reason" value="copy" required> <span>کپی از نوشتهٔ کس دیگر</span></label>
+          <label><input type="radio" name="report-reason" value="other" required> <span>چیز دیگر</span></label>
+      </div>
+      <label class="field"><span>توضیح (اختیاری)</span><input type="text" id="report-note" maxlength="200" dir="auto"></label>
+      <p class="report-hint">وقتی چند نفر مختلف گزارش کنند، تا بررسی مدیر پنهان می‌شود. نامت به نویسنده نشان داده نمی‌شود.</p>
+      <div class="modal-actions">
+        <button type="submit" class="btn btn-primary">فرستادن گزارش</button>
+        <button type="button" id="report-close-btn" class="btn btn-outline">انصراف</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- One book from a public profile -->
   <dialog id="book-modal" class="modal book-modal" aria-labelledby="book-modal-title">
     <div class="modal-inner">
@@ -601,6 +624,7 @@
       <p id="book-modal-text" class="book-text" dir="auto"></p>
       <div class="modal-actions">
         <button type="button" id="book-like-btn" class="btn btn-outline" aria-label="لایک">❤️ <span></span></button>
+        <button type="button" id="book-report-btn" class="report-btn" title="گزارش" aria-label="گزارش"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 2.500 20h19L12 3.500zM12 10v4.500M12 17.300v.1"/></svg></button>
         <button type="button" id="book-close-btn" class="btn btn-outline">بستن</button>
       </div>
     </div>

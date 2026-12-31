@@ -7,9 +7,9 @@
   <title>مدیریت هم‌نوشت</title>
   <link rel="icon" href="icon.png?v=7" type="image/png">
   <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=48">
+  <link rel="stylesheet" href="styles.css?v=50">
   <script src="qrcode.js?v=1" defer></script>
-  <script src="admin.js?v=6" defer></script>
+  <script src="admin.js?v=8" defer></script>
   <style>
     .adm { max-width: 900px; margin: 0 auto; padding: 1.2rem 1rem 3rem; display: grid; gap: 1.2rem; }
     .adm [hidden] { display: none !important; }
@@ -49,8 +49,13 @@
     [data-theme="dark"] { --bg: #000000; --callig: #262626; }
     body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--callig);
       -webkit-mask: url(callig.png?v=1) center / cover no-repeat; mask: url(callig.png?v=1) center / cover no-repeat; }
-    .adm #tab-site { display: grid; gap: 1rem; margin-top: 1rem; }
-    .adm #tab-site p { margin: 0 0 0.4rem; color: var(--text-muted); }
+    .adm #tab-site, .adm #tab-filter { display: grid; gap: 1rem; margin-top: 1rem; }
+    .adm #tab-site p, .adm #tab-filter section > p { margin: 0 0 0.4rem; color: var(--text-muted); }
+    .adm #adm-try p { flex-basis: 100%; }
+    .adm-row details.adm-list { white-space: normal; }
+    .adm-list summary { cursor: pointer; padding: 0.4rem 0; }
+    .adm-list form { display: grid; gap: 0.6rem; }
+    .adm-list textarea { width: 100%; min-height: 8rem; padding: 0.6rem 0.8rem; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; line-height: 1.9; }
     .adm-row.is-off strong { color: var(--text-muted); }
     .adm-number { display: flex; gap: 0.4rem; }
     .adm-number input { width: 6.5rem; padding: 0.4rem 0.7rem; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; }
@@ -95,6 +100,7 @@
         <button type="button" class="btn btn-primary btn-sm" data-tab="overview">آمار</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="users">کاربران</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="stories">داستان‌ها</button>
+        <button type="button" class="btn btn-outline btn-sm" data-tab="filter">فیلتر <span id="adm-waiting"></span></button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="site">کنترل سایت</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="log">گزارش کارها</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="security">امنیت</button>
@@ -128,6 +134,27 @@
       </section>
 
       <section class="card" id="tab-stories" hidden><div id="adm-stories"></div></section>
+      <div id="tab-filter" hidden>
+        <section class="card"><h2>منتظر تصمیم تو</h2><div id="adm-queue"></div></section>
+        <section class="card">
+          <h2>تنظیم</h2>
+          <div id="adm-filter-site"></div>
+          <div id="adm-rescan"></div>
+        </section>
+        <section class="card">
+          <h2>آزمایش</h2>
+          <form class="adm-filters" id="adm-try">
+            <input type="search" id="adm-try-text" required aria-label="متن آزمایشی" placeholder="جمله‌ای بنویس و ببین فیلتر چه می‌کند">
+            <button type="submit" class="btn btn-outline btn-sm">بررسی</button>
+          </form>
+          <p class="adm-count" id="adm-try-result" role="status"></p>
+        </section>
+        <section class="card">
+          <h2>فهرست کلمه‌ها</h2>
+          <p>زرد و کرم فقط در متن داستان و کتاب پذیرفته می‌شوند. در چت، نام، معرفی، موضوع و قانون اتاق هیچ‌کدام از این کلمه‌ها مجاز نیست. کلمه‌ها را با ویرگول یا خط تازه جدا کن.</p>
+          <div id="adm-words"></div>
+        </section>
+      </div>
       <div id="tab-site" hidden>
         <p>هر چه خاموش کنی از سایت پنهان می‌شود، ولی حذف نمی‌شود. مسابقه‌های در حال اجرا تا آخر ادامه پیدا می‌کنند.</p>
         <section class="card"><h2>قانون نوشته</h2><div id="adm-rules"></div></section>

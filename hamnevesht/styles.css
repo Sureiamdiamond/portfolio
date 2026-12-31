@@ -1949,6 +1949,7 @@ button.glb-row:hover { border-color: var(--accent); }
 [data-off~="publish"] #modal-publish-btn,
 [data-off~="ownTopic"] .custom-topic-row,
 [data-off~="chat"] #lobby-chat,
+[data-off~="report"] .report-btn,
 [data-off~="twist"] #send-twist-btn { display: none; }
 [data-off~="rooms"] .lobby-cards { grid-template-columns: minmax(0, 1fr); }
 
@@ -1989,3 +1990,16 @@ button.glb-row:hover { border-color: var(--accent); }
   .arena-tools .btn:nth-child(3n + 2) { transition-delay: 0.04s; }
   .arena-tools .btn:nth-child(3n + 1) { transition-delay: 0.08s; }
 }
+
+.profile-masked { margin: 0; color: var(--accent); }
+.report-btn { width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 12px; background: none; color: var(--text-muted); cursor: pointer; }
+.report-btn:hover, .report-btn:focus-visible { color: var(--accent); border-color: var(--accent); }
+.gallery-story-card .report-btn { float: inline-end; }
+.person-hero .container { position: relative; }
+#person-report-btn { position: absolute; top: 1.5rem; inset-inline-end: 1rem; border-color: rgba(255, 255, 255, 0.45); color: #fff; }
+#person-report-btn:hover, #person-report-btn:focus-visible { background: rgba(255, 255, 255, 0.15); border-color: #fff; }
+.report-reasons { display: grid; margin-bottom: 1rem; text-align: start; }
+.report-reasons label { display: flex; align-items: center; gap: 0.7rem; min-height: 44px; cursor: pointer; }
+.report-reasons input { width: 20px; height: 20px; accent-color: var(--accent); }
+#report-form .field { text-align: start; }
+.report-hint { margin: 0.8rem 0 1.2rem; font-size: 0.85rem; color: var(--text-muted); }
