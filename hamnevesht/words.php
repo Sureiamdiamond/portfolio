@@ -11,9 +11,9 @@ $list = fn(string $text): array => array_values(array_filter(array_map('trim', p
 return [
   'sexual' => [
     'label' => 'فحش و حرف جنسی',
-    'red' => $list('کیر، کیری، کیرم، کیرت، کیرش، کیرم دهنت، کیر خر، کله کیری، کس کش، کس ننت، کس‌ننه، کس خل، کس شعر، کسشر، کس لیس، کس دادن، کس کردن، کونی، کون ده، کون گشاد، کون دادن، بچه کونی، جنده، جنده خانه، جنده خونه، زن جنده، مادر جنده، خواهر جنده، مادر قحبه، قحبه، خار کسه، خار کسده، خار کونی، جاکش، دیوث، دیوس، دیوص، قرمساق، قرمصاق، قرمدنگ، لاشی، چاقال، حرومزاده، حرام‌زاده، حرومی، حروم لقمه، زنازاده، ولد زنا، گاییدن، گایید، گاییدم، گاییدمت، میگامت، بگامت، دهنتو گاییدم، بکنمت، سیکتیر، خایه مال، جق، جقی، جلق، ساک زدن، ساک بزن، پورن، پورنو، فیلم سوپر، سکس چت، آب کیر'),
+    'red' => $list('کیر، کیری، کیرم، کیرت، کیرش، کیرم دهنت، کیر خر، کله کیری، کس کش، کس ننت، کس‌ننه، کس خل، کس شعر، کسشر، کس لیس، کس دادن، کس کردن، کونی، کون ده، کون گشاد، کون دادن، بچه کونی، جنده، جنده خانه، جنده خونه، زن جنده، مادر جنده، خواهر جنده، مادر قحبه، قحبه، خار کسه، خار کسده، خار کونی، جاکش، دیوث، دیوس، دیوص، قرمساق، قرمصاق، قرمدنگ، لاشی، چاقال، حرومی، حروم لقمه، زنازاده، ولد زنا، گاییدن، گایید، گاییدم، گاییدمت، میگامت، بگامت، دهنتو گاییدم، بکنمت، سیکتیر، خایه مال، جق، جقی، جلق، ساک زدن، ساک بزن، پورن، پورنو، فیلم سوپر، سکس چت، آب کیر'),
     'yellow' => $list('کون، سکس، سکسی، حشری، شهوتی، شق کردن، ارگاسم، آلت تناسلی، خایه، ممه، پستان، دودول، شومبول، فاحشه، زنا، تجاوز، داف، تخمی، صیغه‌ای'),
-    'mild' => $list('لخت، برهنه'),
+    'mild' => $list('لخت، برهنه، حرام‌زاده، حرومزاده'),
   ],
   'gender' => [
     'label' => 'توهین جنسیتی',
@@ -23,9 +23,9 @@ return [
   ],
   'insult' => [
     'label' => 'توهین عمومی',
-    'red' => $list('پدر‌سگ، مادر‌سگ، سگ‌پدر، تخم سگ، پفیوز، گوه خوردن، گوه خوری، گوه خور، گوه نخور، گه خوردن، گه خوری، گه نخور، گنده گوز، ریدم، دهن سرویس'),
+    'red' => $list('مادر‌سگ، سگ‌پدر، تخم سگ، پفیوز، گوه خوردن، گوه خوری، گوه خور، گوه نخور، گه خوردن، گه خوری، گه نخور، گنده گوز، ریدم، دهن سرویس'),
     'yellow' => $list('گوه، گه، گوز، گوزو، چس، شاش، ریدن'),
-    'mild' => $list('پدر سوخته، توله سگ، احمق، ابله، کودن، خنگ، نفهم، بی شعور، عوضی، آشغال، کثافت، بی شرف، بی پدر، بی عرضه، اسکل، گاگول، الاغ، انگل، زالو، لاشخور، پلشت، خفه شو، گمشو'),
+    'mild' => $list('پدر سوخته، پدر‌سگ، توله سگ، احمق، ابله، کودن، خنگ، نفهم، بی شعور، عوضی، آشغال، کثافت، بی شرف، بی پدر، بی عرضه، اسکل، گاگول، الاغ، انگل، زالو، لاشخور، پلشت، خفه شو، گمشو'),
   ],
   'politics' => [
     'label' => 'سیاسی',
@@ -47,9 +47,9 @@ return [
   ],
   'latin' => [
     'label' => 'فینگلیش و انگلیسی',
-    'red' => $list('kiri، kiram، kir too، koskesh، kosskesh، kosnanat، kos nanat، koskhol، kosesher، kossher، jende، jendeh، madarjende، madar ghahbe، kharkosde، jakesh، dayus، dayoos، ghoromsagh، haroomzade، haramzade، kooni، koondeh، gaeidam، gayidam، siktir، lashi، fuck، fucker، fucking، fucked، motherfucker، asshole، bullshit، cunt، twat، pussy، bitch، slut، whore، skank، dickhead، cocksucker، wanker، blowjob، handjob، cumshot، jizz، porn، pornhub، milf'),
-    'yellow' => $list('kir، kos، kun، koon، goh، pedarsag، shit، ass، dick، cock، cum، hoe، rape، nude، dildo'),
-    'mild' => $list('bisharaf، bishoor، ahmagh، oskol، bastard، damn، crap، idiot، moron، stupid، loser'),
+    'red' => $list('kiri، kiram، kir too، koskesh، kosskesh، kosnanat، kos nanat، koskhol، kosesher، kossher، jende، jendeh، madarjende، madar ghahbe، kharkosde، jakesh، dayus، dayoos، ghoromsagh، kooni، koondeh، gaeidam، gayidam، siktir، lashi، fuck، fucker، fucking، fucked، motherfucker، asshole، bullshit، cunt، twat، pussy، bitch، slut، whore، skank، dickhead، cocksucker، wanker، blowjob، handjob، cumshot، jizz، porn، pornhub، milf'),
+    'yellow' => $list('kir، kos، kun، koon، goh، shit، ass، dick، cock، cum، hoe، rape، nude، dildo'),
+    'mild' => $list('bisharaf، pedarsag، haroomzade، haramzade، bishoor، ahmagh، oskol، bastard، damn، crap، idiot، moron، stupid، loser'),
   ],
   // Phrases that are never a problem, even though they contain an entry from above.
   'allow' => [
