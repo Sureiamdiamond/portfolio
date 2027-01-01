@@ -1,43 +1,25 @@
-name: FTP probe (dry run)
-
+name: FTP probe (reads only)
 on:
   push:
     branches: [ftp-probe]
-  workflow_dispatch:
-
-concurrency:
-  group: probe
-  cancel-in-progress: true
-
+permissions:
+  contents: read
 jobs:
-  deploy:
+  probe:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Upload to public_html over FTP
-        uses: SamKirkland/FTP-Deploy-Action@8a24039354ee91000cb948cb4a1dbdf1a1b94a3c # v4.3.4, pinned to its commit so a moved tag cannot change what runs with the FTP password
+      - name: Read the sync state
         env:
-          # The host is slow to close transfers, and over TLS 1.3 some never close. 1.2 is still encrypted.
-          NODE_OPTIONS: --tls-max-v1.2
-        with:
-          timeout: 120000
-          dry-run: true
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          # Encrypted FTP (explicit TLS), so the password and files never cross the internet in plain text.
-          # The host's FTP certificate is self-signed (CN s355.bitcommand.com), so it cannot be verified: "loose" still encrypts.
-          protocol: ftps
-          security: loose
-          local-dir: ./
-          server-dir: ./
-          exclude: |
-            **/.git*
-            **/.git*/**
-            .github/**
-            data/**
-            uploads/**
-            config.php
-            config.sample.php
-            README.md
+          S: ${{ secrets.FTP_SERVER }}
+          U: ${{ secrets.FTP_USERNAME }}
+          P: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          umask 077
+          printf 'user = "%s:%s"\n' "$U" "$P" > "$RUNNER_TEMP/c"
+          C="curl -sS -k --ssl-reqd --tls-max 1.2 --connect-timeout 15 -m 70 -K $RUNNER_TEMP/c"
+          ( $C -w 'state %{size_download} bytes %{time_total}s code %{response_code}\n' -o "$RUNNER_TEMP/s" "ftp://$S/.ftp-deploy-sync-state.json" 2>&1; head -c 300 "$RUNNER_TEMP/s"; echo ) &
+          ( $C -X 'LIST -a' "ftp://$S/" 2>&1 | awk '{print $1,$5,$6,$7,$8,$9}' ) &
+          ( $C -I "ftp://$S/hamnevesht/api.php" 2>&1 ) &
+          wait
+          rm -f "$RUNNER_TEMP/c"
