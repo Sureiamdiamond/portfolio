@@ -1,15 +1,20 @@
-name: FTP probe (reads only)
+name: Upload three hamnevesht files
 on:
   push:
     branches: [ftp-probe]
 permissions:
   contents: read
+concurrency:
+  group: deploy
 jobs:
-  probe:
+  upload:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     steps:
-      - name: Read the sync state
+      - uses: actions/checkout@v4
+        with:
+          ref: 1e17c0bc5b50f73e1a7f8556dd3bed44fbd14ebc
+      - name: Upload under a spare name, check the size, then swap
         env:
           S: ${{ secrets.FTP_SERVER }}
           U: ${{ secrets.FTP_USERNAME }}
@@ -17,9 +22,28 @@ jobs:
         run: |
           umask 077
           printf 'user = "%s:%s"\n' "$U" "$P" > "$RUNNER_TEMP/c"
-          C="curl -sS -k --ssl-reqd --tls-max 1.2 --connect-timeout 15 -m 70 -K $RUNNER_TEMP/c"
-          ( $C -w 'state %{size_download} bytes %{time_total}s code %{response_code}\n' -o "$RUNNER_TEMP/s" "ftp://$S/.ftp-deploy-sync-state.json" 2>&1; head -c 300 "$RUNNER_TEMP/s"; echo ) &
-          ( $C -X 'LIST -a' "ftp://$S/" 2>&1 | awk '{print $1,$5,$6,$7,$8,$9}' ) &
-          ( $C -I "ftp://$S/hamnevesht/api.php" 2>&1 ) &
-          wait
+          C="curl -sS -k --ssl-reqd --tls-max 1.2 --connect-timeout 15 -K $RUNNER_TEMP/c"
+          size() { $C -m 30 -I "ftp://$S/$1" 2>/dev/null | tr -d '\r' | awk '/Content-Length/{print $2}'; }
+          up() {
+            want=$(stat -c %s "hamnevesht/$1"); spare="hamnevesht/up-$1.txt"
+            for n in 1 2 3 4; do
+              $C -m 40 -T "hamnevesht/$1" "ftp://$S/$spare" -w "$1 try $n sent %{size_upload} in %{time_total}\n" 2>&1 || true
+              got=$(size "$spare"); echo "$1 on host: $got of $want"
+              [ "$got" = "$want" ] && return 0
+            done
+            return 1
+          }
+          up api.php & a=$!; up admin.js & b=$!; up admin.html & c=$!
+          ok=1; wait $a || ok=0; wait $b || ok=0; wait $c || ok=0
+          [ $ok = 1 ] || { echo "not swapped"; rm -f "$RUNNER_TEMP/c"; exit 1; }
+          for f in api.php admin.js admin.html; do
+            $C -m 40 -I -Q "SITE CHMOD 644 hamnevesht/up-$f.txt" -Q "RNFR hamnevesht/up-$f.txt" -Q "RNTO hamnevesht/$f" "ftp://$S/" >/dev/null && echo "swapped $f"
+          done
           rm -f "$RUNNER_TEMP/c"
+      - name: Check the live site
+        run: |
+          B=https://hamnevesht.ir
+          curl -s -m 30 "$B/admin.js?v=11" | cmp - hamnevesht/admin.js && echo admin.js live
+          curl -s -m 30 "$B/admin.html" | cmp - hamnevesht/admin.html && echo admin.html live
+          curl -s -m 30 -w ' %{http_code}\n' -H 'Content-Type: application/json' -d '{"role":1}' "$B/api.php?action=admin_chat"
+          curl -s -m 30 -o /dev/null -w 'home %{http_code}\n' "$B/"
