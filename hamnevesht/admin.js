@@ -377,7 +377,6 @@ function renderLog() {
 }
 
 function renderSecurity() {
-  $("adm-admins").textContent = data.admins.join("، ");
   $("adm-2fa-state").textContent = data.twoStep
     ? `روشن است. ${fa(data.backupLeft)} کد پشتیبان باقی مانده.`
     : "خاموش است. با روشن‌کردنش، برای ورود علاوه بر رمز یک کد از گوشی‌ات هم لازم می‌شود.";
@@ -434,7 +433,7 @@ document.querySelectorAll("[data-tab]").forEach((tab) => tab.addEventListener("c
     t.className = `btn btn-sm ${t === tab ? "btn-primary" : "btn-outline"}`;
     $(`tab-${t.dataset.tab}`).hidden = t !== tab;
   });
-  if (tab.dataset.tab === "chat") {
+  if (tab.dataset.tab === "chat" && chat.on) {
     drawChat(true);
     pollChat();
   }
@@ -537,14 +536,6 @@ onSubmit("adm-2fa-start", async (btn, form) => {
   $("adm-2fa-confirm").hidden = false;
 });
 
-onSubmit("adm-add", async (btn, form) => {
-  const username = $("adm-add-user").value.trim();
-  await api("admin_add", { username, password: $("adm-add-pass").value, current: $("adm-add-current").value }, btn);
-  form.reset();
-  await load();
-  say(`${username} اضافه شد و می‌تواند با رمز خودش وارد شود.`);
-});
-
 onSubmit("adm-2fa-confirm", async (btn, form) => {
   const out = await api("admin_2fa_enable", { code: $("adm-2fa-code").value }, btn);
   form.reset();
@@ -569,8 +560,17 @@ onSubmit("adm-2fa-off", async (btn, form) => {
 // Asks for new messages every 4 seconds while the chat is open, every 30 otherwise, and not at all in a background tab.
 const chatOpen = () => !document.hidden && !$("tab-chat").hidden;
 
+// Both admins use one account, so each device remembers which of the two its owner is.
+const ROLES = { 1: "مدیر ۱", 2: "مدیر ۲" };
+const savedRole = () => Number(localStorage.getItem("hamnevesht_admin_role"));
+
 function startChat() {
-  chat = { on: true, me: "", messages: [], more: false, seen: 0, timer: 0, busy: null };
+  const me = savedRole();
+  $("adm-role").hidden = Boolean(ROLES[me]);
+  $("adm-chat-room").hidden = !ROLES[me];
+  if (!ROLES[me]) return;
+  $("adm-me").textContent = ROLES[me];
+  chat = { on: true, me, loaded: false, messages: [], more: false, seen: 0, timer: 0, busy: null };
   drawChat(true);
   pollChat();
 }
@@ -597,11 +597,11 @@ async function pollChat() {
 }
 
 async function fetchChat(mine) {
-  const first = !mine.me;
-  const out = await api("admin_chat", { after: mine.messages.at(-1)?.id || 0, read: chatOpen() });
+  const first = !mine.loaded;
+  const out = await api("admin_chat", { role: mine.me, after: mine.messages.at(-1)?.id || 0, read: chatOpen() });
   if (mine !== chat) return;
   if (first) mine.more = out.more;
-  mine.me = out.me;
+  mine.loaded = true;
   $("adm-unread").textContent = out.unread ? `(${fa(out.unread)})` : "";
   if (!first && !out.messages.length && out.seen === mine.seen) return;
   mine.seen = out.seen;
@@ -613,7 +613,7 @@ async function olderChat(btn) {
   const mine = chat;
   if (btn.classList.contains("is-loading")) return;
   try {
-    const out = await api("admin_chat", { before: mine.messages[0].id }, btn);
+    const out = await api("admin_chat", { role: mine.me, before: mine.messages[0].id }, btn);
     if (mine !== chat) return;
     const list = $("adm-chat");
     const fromEnd = list.scrollHeight - list.scrollTop;
@@ -644,14 +644,24 @@ function drawChat(toEnd) {
     const text = el("p", m.text);
     text.dir = "auto";
     const time = at.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" });
-    if (!me) bubble.append(el("strong", m.by));
+    if (!me) bubble.append(el("strong", ROLES[m.by]));
     bubble.append(text, el("small", me && m.id <= chat.seen ? `${time} · دیده شد` : time));
     nodes.push(bubble);
   }
-  if (!chat.messages.length) nodes.push(el("div", chat.me ? "هنوز پیامی نیست." : "در حال باز کردن...", "chat-empty"));
+  if (!chat.messages.length) nodes.push(el("div", chat.loaded ? "هنوز پیامی نیست." : "در حال باز کردن...", "chat-empty"));
   list.replaceChildren(...nodes);
   list.scrollTop = toEnd || atEnd ? list.scrollHeight : top;
 }
+
+document.querySelectorAll("[data-role]").forEach((b) => b.addEventListener("click", () => {
+  localStorage.setItem("hamnevesht_admin_role", b.dataset.role);
+  startChat();
+}));
+$("adm-role-change").addEventListener("click", () => {
+  localStorage.removeItem("hamnevesht_admin_role");
+  stopChat();
+  startChat();
+});
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden && chat.on) pollChat(); });
 
@@ -677,7 +687,7 @@ $("adm-chat-form").addEventListener("submit", async (e) => {
   if (!text || btn.classList.contains("is-loading")) return;
   say("");
   try {
-    await api("admin_chat_send", { text }, btn);
+    await api("admin_chat_send", { role: chat.me, text }, btn);
     // Anything typed while it was being sent stays.
     if (box.value.trim() === text) box.value = "";
     fitChatText();

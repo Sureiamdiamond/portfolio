@@ -1278,19 +1278,26 @@ function confirmAdminPassword(PDO $pdo, string $name, string $password): array {
   return $row;
 }
 
-// The admins' own chat. chat_seen is the last message each admin has read.
+// The admins' own chat. They share one account, so each picks one of two roles; seen is the last message a role has read.
 const ADMIN_CHAT_PAGE = 100;
 
 function ensureAdminChat(PDO $pdo): void {
   $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_admin_chat (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    admin VARCHAR(60) NOT NULL,
+    role TINYINT UNSIGNED NOT NULL,
     body TEXT NOT NULL,
     created_at INT UNSIGNED NOT NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
-  if (!$pdo->query("SHOW COLUMNS FROM hamghalam_admins LIKE 'chat_seen'")->fetch()) {
-    $pdo->exec('ALTER TABLE hamghalam_admins ADD COLUMN chat_seen INT UNSIGNED NOT NULL DEFAULT 0');
-  }
+  $pdo->exec('CREATE TABLE IF NOT EXISTS hamghalam_admin_chat_seen (
+    role TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+    seen INT UNSIGNED NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+}
+
+function chatRole(array $body): int {
+  $role = $body['role'] ?? null;
+  if ($role !== 1 && $role !== 2) respond(['ok' => false, 'error' => 'اول نقشت را انتخاب کن.'], 400);
+  return $role;
 }
 
 function requireStrongAdminPassword(string $password): void {
@@ -1433,7 +1440,6 @@ if ($action === 'admin_data') {
     'log' => $pdo->query('SELECT admin, what, created_at FROM hamghalam_admin_log ORDER BY id DESC LIMIT 100')->fetchAll(),
     'rules' => enabledRules($pdo), 'site' => siteSettings($pdo),
     'queue' => reviewQueue($pdo), 'words' => wordLists($pdo),
-    'admins' => $pdo->query('SELECT username FROM hamghalam_admins ORDER BY username')->fetchAll(PDO::FETCH_COLUMN),
     'twoStep' => $admin['totp_secret'] !== '',
     'backupLeft' => count(json_decode($admin['backup_codes'], true) ?: []),
   ]);
@@ -1655,16 +1661,17 @@ if ($action === 'admin_site' && $method === 'POST') {
 if ($action === 'admin_chat' && $method === 'POST') {
   // The page asks by itself every few seconds, which must not keep an idle session alive.
   $idleFrom = $_SESSION['hn_admin']['seen'] ?? 0;
-  $name = requireAdmin($pdo);
+  requireAdmin($pdo);
   $_SESSION['hn_admin']['seen'] = $idleFrom;
-  ensureAdminChat($pdo);
   $body = readJsonBody();
+  $role = chatRole($body);
+  ensureAdminChat($pdo);
   $after = max(0, (int)($body['after'] ?? 0));
   $before = max(0, (int)($body['before'] ?? 0));
   [$where, $from] = $before ? ['id < ?', $before] : ['id > ?', $after];
   // After a first load every new message is sent, so a long gap never leaves a hole in the list.
   $limit = $before || !$after ? ' LIMIT ' . (ADMIN_CHAT_PAGE + 1) : '';
-  $get = $pdo->prepare("SELECT id, admin, body, created_at FROM hamghalam_admin_chat WHERE {$where} ORDER BY id DESC{$limit}");
+  $get = $pdo->prepare("SELECT id, role, body, created_at FROM hamghalam_admin_chat WHERE {$where} ORDER BY id DESC{$limit}");
   $get->execute([$from]);
   $rows = $get->fetchAll();
   $more = $limit !== '' && count($rows) > ADMIN_CHAT_PAGE;
@@ -1672,26 +1679,28 @@ if ($action === 'admin_chat' && $method === 'POST') {
   $rows = array_reverse($rows);
   if (!empty($body['read']) && !$before) {
     $last = $rows ? (int)end($rows)['id'] : $after;
-    $pdo->prepare('UPDATE hamghalam_admins SET chat_seen = ? WHERE username = ? AND chat_seen < ?')->execute([$last, $name, $last]);
+    $pdo->prepare('INSERT INTO hamghalam_admin_chat_seen (role, seen) VALUES (?, ?) ON DUPLICATE KEY UPDATE seen = GREATEST(seen, VALUES(seen))')->execute([$role, $last]);
   }
-  $unread = $pdo->prepare('SELECT COUNT(*) FROM hamghalam_admin_chat WHERE admin <> ? AND id > (SELECT chat_seen FROM hamghalam_admins WHERE username = ?)');
-  $unread->execute([$name, $name]);
-  $seen = $pdo->prepare('SELECT COALESCE(MAX(chat_seen), 0) FROM hamghalam_admins WHERE username <> ?');
-  $seen->execute([$name]);
+  $unread = $pdo->prepare('SELECT COUNT(*) FROM hamghalam_admin_chat WHERE role <> ? AND id > COALESCE((SELECT seen FROM hamghalam_admin_chat_seen WHERE role = ?), 0)');
+  $unread->execute([$role, $role]);
+  $seen = $pdo->prepare('SELECT COALESCE(MAX(seen), 0) FROM hamghalam_admin_chat_seen WHERE role <> ?');
+  $seen->execute([$role]);
   respond([
-    'ok' => true, 'me' => $name, 'more' => $more,
-    'messages' => array_map(fn($m) => ['id' => (int)$m['id'], 'by' => $m['admin'], 'text' => $m['body'], 'at' => (int)$m['created_at']], $rows),
+    'ok' => true, 'more' => $more,
+    'messages' => array_map(fn($m) => ['id' => (int)$m['id'], 'by' => (int)$m['role'], 'text' => $m['body'], 'at' => (int)$m['created_at']], $rows),
     'unread' => (int)$unread->fetchColumn(), 'seen' => (int)$seen->fetchColumn(),
   ]);
 }
 
 if ($action === 'admin_chat_send' && $method === 'POST') {
-  $name = requireAdmin($pdo);
+  requireAdmin($pdo);
+  $body = readJsonBody();
+  $role = chatRole($body);
   ensureAdminChat($pdo);
-  $text = trim((string)(readJsonBody()['text'] ?? ''));
+  $text = trim((string)($body['text'] ?? ''));
   if ($text === '') respond(['ok' => false, 'error' => 'پیام خالی است.'], 400);
   if (mb_strlen($text) > 2000) respond(['ok' => false, 'error' => 'پیام حداکثر ۲۰۰۰ نویسه باشد.'], 400);
-  $pdo->prepare('INSERT INTO hamghalam_admin_chat (admin, body, created_at) VALUES (?, ?, ?)')->execute([$name, $text, time()]);
+  $pdo->prepare('INSERT INTO hamghalam_admin_chat (role, body, created_at) VALUES (?, ?, ?)')->execute([$role, $text, time()]);
   respond(['ok' => true]);
 }
 
@@ -1704,24 +1713,6 @@ if ($action === 'admin_password' && $method === 'POST') {
   $pdo->prepare('UPDATE hamghalam_admins SET password_hash = ? WHERE username = ?')->execute([password_hash($next, PASSWORD_DEFAULT), $name]);
   $_SESSION['hn_admin']['mark'] = adminMark(adminRow($pdo, $name));
   logAdmin($pdo, $name, 'رمز مدیر عوض شد');
-  respond(['ok' => true]);
-}
-
-// Another admin with their own sign-in. It takes the password of the one who adds them.
-if ($action === 'admin_add' && $method === 'POST') {
-  $name = requireAdmin($pdo);
-  $body = readJsonBody();
-  $username = trim((string)($body['username'] ?? ''));
-  if (!preg_match('/^[A-Za-z0-9._-]{3,30}$/', $username)) {
-    respond(['ok' => false, 'error' => 'نام کاربری ۳ تا ۳۰ حرف یا عدد انگلیسی باشد.'], 400);
-  }
-  $password = (string)($body['password'] ?? '');
-  requireStrongAdminPassword($password);
-  confirmAdminPassword($pdo, $name, (string)($body['current'] ?? ''));
-  $add = $pdo->prepare('INSERT IGNORE INTO hamghalam_admins (username, password_hash) VALUES (?, ?)');
-  $add->execute([$username, password_hash($password, PASSWORD_DEFAULT)]);
-  if ($add->rowCount() !== 1) respond(['ok' => false, 'error' => 'مدیری با این نام هست.'], 409);
-  logAdmin($pdo, $name, 'مدیر تازه اضافه کرد: ' . $username);
   respond(['ok' => true]);
 }
 
