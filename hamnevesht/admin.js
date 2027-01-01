@@ -377,6 +377,7 @@ function renderLog() {
 }
 
 function renderSecurity() {
+  $("adm-admins").textContent = data.admins.join("، ");
   $("adm-2fa-state").textContent = data.twoStep
     ? `روشن است. ${fa(data.backupLeft)} کد پشتیبان باقی مانده.`
     : "خاموش است. با روشن‌کردنش، برای ورود علاوه بر رمز یک کد از گوشی‌ات هم لازم می‌شود.";
@@ -534,6 +535,14 @@ onSubmit("adm-2fa-start", async (btn, form) => {
   $("adm-qr").src = qr.createDataURL(5, 16);
   $("adm-secret").textContent = out.secret;
   $("adm-2fa-confirm").hidden = false;
+});
+
+onSubmit("adm-add", async (btn, form) => {
+  const username = $("adm-add-user").value.trim();
+  await api("admin_add", { username, password: $("adm-add-pass").value, current: $("adm-add-current").value }, btn);
+  form.reset();
+  await load();
+  say(`${username} اضافه شد و می‌تواند با رمز خودش وارد شود.`);
 });
 
 onSubmit("adm-2fa-confirm", async (btn, form) => {

@@ -1293,6 +1293,12 @@ function ensureAdminChat(PDO $pdo): void {
   }
 }
 
+function requireStrongAdminPassword(string $password): void {
+  if (mb_strlen($password) < 12 || !preg_match('/[A-Z]/', $password) || !preg_match('/[a-z]/', $password)) {
+    respond(['ok' => false, 'error' => 'رمز تازه دست‌کم ۱۲ کاراکتر، با حرف بزرگ و کوچک انگلیسی باشد.'], 400);
+  }
+}
+
 function ensureAdminData(PDO $pdo): void {
   ensureUserSchema($pdo);
   ensureGalleryTable($pdo);
@@ -1427,6 +1433,7 @@ if ($action === 'admin_data') {
     'log' => $pdo->query('SELECT admin, what, created_at FROM hamghalam_admin_log ORDER BY id DESC LIMIT 100')->fetchAll(),
     'rules' => enabledRules($pdo), 'site' => siteSettings($pdo),
     'queue' => reviewQueue($pdo), 'words' => wordLists($pdo),
+    'admins' => $pdo->query('SELECT username FROM hamghalam_admins ORDER BY username')->fetchAll(PDO::FETCH_COLUMN),
     'twoStep' => $admin['totp_secret'] !== '',
     'backupLeft' => count(json_decode($admin['backup_codes'], true) ?: []),
   ]);
@@ -1693,12 +1700,28 @@ if ($action === 'admin_password' && $method === 'POST') {
   $body = readJsonBody();
   confirmAdminPassword($pdo, $name, (string)($body['current'] ?? ''));
   $next = (string)($body['next'] ?? '');
-  if (mb_strlen($next) < 12 || !preg_match('/[A-Z]/', $next) || !preg_match('/[a-z]/', $next)) {
-    respond(['ok' => false, 'error' => 'رمز تازه دست‌کم ۱۲ کاراکتر، با حرف بزرگ و کوچک انگلیسی باشد.'], 400);
-  }
+  requireStrongAdminPassword($next);
   $pdo->prepare('UPDATE hamghalam_admins SET password_hash = ? WHERE username = ?')->execute([password_hash($next, PASSWORD_DEFAULT), $name]);
   $_SESSION['hn_admin']['mark'] = adminMark(adminRow($pdo, $name));
   logAdmin($pdo, $name, 'رمز مدیر عوض شد');
+  respond(['ok' => true]);
+}
+
+// Another admin with their own sign-in. It takes the password of the one who adds them.
+if ($action === 'admin_add' && $method === 'POST') {
+  $name = requireAdmin($pdo);
+  $body = readJsonBody();
+  $username = trim((string)($body['username'] ?? ''));
+  if (!preg_match('/^[A-Za-z0-9._-]{3,30}$/', $username)) {
+    respond(['ok' => false, 'error' => 'نام کاربری ۳ تا ۳۰ حرف یا عدد انگلیسی باشد.'], 400);
+  }
+  $password = (string)($body['password'] ?? '');
+  requireStrongAdminPassword($password);
+  confirmAdminPassword($pdo, $name, (string)($body['current'] ?? ''));
+  $add = $pdo->prepare('INSERT IGNORE INTO hamghalam_admins (username, password_hash) VALUES (?, ?)');
+  $add->execute([$username, password_hash($password, PASSWORD_DEFAULT)]);
+  if ($add->rowCount() !== 1) respond(['ok' => false, 'error' => 'مدیری با این نام هست.'], 409);
+  logAdmin($pdo, $name, 'مدیر تازه اضافه کرد: ' . $username);
   respond(['ok' => true]);
 }
 
