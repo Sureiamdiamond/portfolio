@@ -22,24 +22,33 @@ jobs:
         run: |
           umask 077
           printf 'user = "%s:%s"\n' "$U" "$P" > "$RUNNER_TEMP/c"
-          C="curl -sS -k --ssl-reqd --tls-max 1.2 --connect-timeout 15 -K $RUNNER_TEMP/c"
-          size() { $C -m 30 -I "ftp://$S/$1" 2>/dev/null | tr -d '\r' | awk '/Content-Length/{print $2}'; }
-          up() {
-            want=$(stat -c %s "hamnevesht/$1"); spare="hamnevesht/up-$1.txt"
-            for n in 1 2 3 4; do
-              $C -m 40 -T "hamnevesht/$1" "ftp://$S/$spare" -w "$1 try $n sent %{size_upload} in %{time_total}\n" 2>&1 || true
-              got=$(size "$spare"); echo "$1 on host: $got of $want"
-              [ "$got" = "$want" ] && return 0
-            done
-            return 1
+          K="curl -sS -k --connect-timeout 15 -K $RUNNER_TEMP/c"
+          B=https://hamnevesht.ir
+          # The password always travels encrypted. In "clear" only the file bytes don't; they are public code, and are compared over HTTPS before use.
+          secure="--ssl-reqd --tls-max 1.2"; clear="--ftp-ssl-control --tls-max 1.2"
+          put() { # mode file spare
+            timeout 60 $K $1 -m 50 -T "hamnevesht/$2" "ftp://$S/hamnevesht/$3" -w "$3 sent %{size_upload} in %{time_total}\n" 2>&1 || true
+            curl -s -m 20 "$B/$3?n=$RANDOM" | cmp -s - "hamnevesht/$2"
           }
+          ( put "$clear" admin.html up-t1.txt && touch "$RUNNER_TEMP/clear"; true ) & a=$!
+          wait $a
+          sudo ip link set dev "$(ip route show default | awk '{print $5; exit}')" mtu 1200
+          ( put "$secure" admin.html up-t2.txt && touch "$RUNNER_TEMP/secure"; true ) & b=$!
+          ( put "$clear" admin.html up-t3.txt && touch "$RUNNER_TEMP/clear"; true ) & c=$!
+          wait $b $c
+          ls "$RUNNER_TEMP"
+          if [ -e "$RUNNER_TEMP/secure" ]; then M=$secure; echo "mode secure"; elif [ -e "$RUNNER_TEMP/clear" ]; then M=$clear; echo "mode clear"; else echo "no mode works"; rm -f "$RUNNER_TEMP/c"; exit 1; fi
+          up() { for n in 1 2 3; do put "$M" "$1" "up-$1.txt" && { echo "$1 matches"; return 0; }; done; return 1; }
           up api.php & a=$!; up admin.js & b=$!; up admin.html & c=$!
           ok=1; wait $a || ok=0; wait $b || ok=0; wait $c || ok=0
-          [ $ok = 1 ] || { echo "not swapped"; rm -f "$RUNNER_TEMP/c"; exit 1; }
-          for f in api.php admin.js admin.html; do
-            $C -m 40 -I -Q "SITE CHMOD 644 hamnevesht/up-$f.txt" -Q "RNFR hamnevesht/up-$f.txt" -Q "RNTO hamnevesht/$f" "ftp://$S/" >/dev/null && echo "swapped $f"
-          done
+          if [ $ok = 1 ]; then
+            for f in api.php admin.js admin.html; do
+              $K --ssl-reqd -m 40 -I -Q "RNFR hamnevesht/up-$f.txt" -Q "RNTO hamnevesht/$f" "ftp://$S/" >/dev/null && echo "swapped $f"
+            done
+          fi
+          for t in 1 2 3; do $K --ssl-reqd -m 30 -I -Q "DELE hamnevesht/up-t$t.txt" "ftp://$S/" >/dev/null || true; done
           rm -f "$RUNNER_TEMP/c"
+          [ $ok = 1 ]
       - name: Check the live site
         run: |
           B=https://hamnevesht.ir
