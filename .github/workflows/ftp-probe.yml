@@ -1,0 +1,25 @@
+name: FTP probe (lists only, uploads nothing)
+on:
+  push:
+    branches: [ftp-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: List the folder three ways
+        env:
+          S: ${{ secrets.FTP_SERVER }}
+          U: ${{ secrets.FTP_USERNAME }}
+          P: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          umask 077
+          printf 'user = "%s:%s"\n' "$U" "$P" > "$RUNNER_TEMP/c"
+          for o in "--tls-max 1.3" "--tls-max 1.2" "--tls-max 1.2 --disable-epsv"; do
+            echo "== $o"
+            timeout 40 curl -sv -k --ssl-reqd $o --connect-timeout 15 -m 35 -K "$RUNNER_TEMP/c" -w 'total %{time_total}s\n' "ftp://$S/" 2>&1 | grep -v -i '> USER\|> PASS' | grep -i '^[<>]\|error\|total\|closed\|timed\|sync-state\|refused' | cut -c1-160 || true
+          done
+          rm -f "$RUNNER_TEMP/c"
+          for h in hamnevesht.ir parsabanitaba.ir; do curl -s -m 15 -o /dev/null -w "$h %{http_code} %{time_total}\n" "https://$h/" || true; done
