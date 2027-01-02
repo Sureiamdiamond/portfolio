@@ -50,6 +50,7 @@ jobs:
           rm -f "$RUNNER_TEMP/c"
           [ $ok = 1 ]
       - name: Check the live site
+        if: always()
         run: |
           B=https://hamnevesht.ir
           curl -s -m 30 "$B/admin.js?v=11" | cmp - hamnevesht/admin.js && echo admin.js live
