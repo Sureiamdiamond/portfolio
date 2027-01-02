@@ -1,19 +1,39 @@
-name: Is the site up
+name: Remove leftover upload files and compare the live site
 on:
   push:
     branches: [ftp-probe]
 permissions:
   contents: read
+concurrency:
+  group: deploy
 jobs:
-  look:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 3
+  clean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - shell: bash
+      - uses: actions/checkout@v4
+        with:
+          ref: c4fe930c3b61480944d745b07b315639e076a807
+      - name: Remove only our spare files
+        env:
+          S: ${{ secrets.FTP_SERVER }}
+          U: ${{ secrets.FTP_USERNAME }}
+          P: ${{ secrets.FTP_PASSWORD }}
         run: |
-          for u in https://hamnevesht.ir/ https://parsabanitaba.ir/ "https://hamnevesht.ir/admin.js?v=11"; do curl -s -m 20 -o o.txt -w "RES $u %{http_code} %{time_total} %{errormsg}\n" "$u" || true; done
-          grep -c "data-role" o.txt | sed 's/^/RES roles in admin.js: /' || true
+          umask 077
+          printf 'user = "%s:%s"\n' "$U" "$P" > "$RUNNER_TEMP/c"
+          K="curl -sS -k --ssl-reqd --tls-max 1.2 --connect-timeout 15 -m 40 -K $RUNNER_TEMP/c"
+          size() { $K -I "ftp://$S/hamnevesht/$1" 2>&1 | tr -d '\r' | grep -i 'length\|curl' | tr '\n' ' '; }
+          for f in up-t1.txt up-t2.txt up-t3.txt up-api.php.txt up-admin.js.txt up-admin.html.txt; do
+            ( b=$(size $f); $K -I -Q "DELE hamnevesht/$f" "ftp://$S/" >/dev/null 2>&1 && r=deleted || r="not deleted"; echo "RES $f before[$b] $r after[$(size $f)]" ) &
+          done; wait
+          for f in api.php admin.js admin.html app.js index.html styles.css words.php; do ( echo "RES live $f ftp[$(size $f)] repo[$(stat -c %s hamnevesht/$f)]" ) & done; wait
+          rm -f "$RUNNER_TEMP/c"
+      - name: Compare over HTTPS
+        if: always()
+        run: |
+          B=https://hamnevesht.ir
+          for f in admin.js admin.html app.js styles.css index.html; do
+            curl -s -m 30 -o o -w "RES https $f %{http_code}" "$B/$f?n=$RANDOM" || true; cmp -s o hamnevesht/$f && echo " same" || echo " differs"; rm -f o
+          done
+          curl -s -m 30 -w ' %{http_code}\n' "$B/api.php?action=admin_data" | sed 's/^/RES api /' || true
