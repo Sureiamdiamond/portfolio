@@ -1,7 +1,6 @@
 // Admin panel. Everything typed by users goes in with textContent, never as HTML.
 const $ = (id) => document.getElementById(id);
 let data = null;
-let chat = { on: false, messages: [] };
 
 // The same choice as on the site itself.
 document.documentElement.setAttribute("data-theme", localStorage.getItem("hamketab_theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
@@ -44,7 +43,6 @@ function showLogin() {
   $("adm-login").hidden = false;
   $("adm-panel").hidden = true;
   $("adm-logout").hidden = true;
-  stopChat();
 }
 
 async function load() {
@@ -53,7 +51,6 @@ async function load() {
   $("adm-panel").hidden = false;
   $("adm-logout").hidden = false;
   render();
-  if (!chat.on) startChat();
 }
 
 function el(tag, text, cls) {
@@ -433,10 +430,6 @@ document.querySelectorAll("[data-tab]").forEach((tab) => tab.addEventListener("c
     t.className = `btn btn-sm ${t === tab ? "btn-primary" : "btn-outline"}`;
     $(`tab-${t.dataset.tab}`).hidden = t !== tab;
   });
-  if (tab.dataset.tab === "chat" && chat.on) {
-    drawChat(true);
-    pollChat();
-  }
 }));
 
 $("adm-search").addEventListener("input", renderUsers);
@@ -554,148 +547,6 @@ onSubmit("adm-2fa-off", async (btn, form) => {
   $("adm-backup").hidden = true;
   await load();
   say("ورود دومرحله‌ای خاموش شد.");
-});
-
-// ---- Chat between the admins ----
-// Asks for new messages every 4 seconds while the chat is open, every 30 otherwise, and not at all in a background tab.
-const chatOpen = () => !document.hidden && !$("tab-chat").hidden;
-
-// Both admins use one account, so each device remembers which of the two its owner is.
-const ROLES = { 1: "مدیر ۱", 2: "مدیر ۲" };
-const savedRole = () => Number(localStorage.getItem("hamnevesht_admin_role"));
-
-function startChat() {
-  const me = savedRole();
-  $("adm-role").hidden = Boolean(ROLES[me]);
-  $("adm-chat-room").hidden = !ROLES[me];
-  if (!ROLES[me]) return;
-  $("adm-me").textContent = ROLES[me];
-  chat = { on: true, me, loaded: false, messages: [], more: false, seen: 0, timer: 0, busy: null };
-  drawChat(true);
-  pollChat();
-}
-
-function stopChat() {
-  clearTimeout(chat.timer);
-  chat = { on: false, messages: [] };
-  $("adm-chat").replaceChildren();
-  $("adm-chat-text").value = "";
-  $("adm-unread").textContent = "";
-}
-
-// One request at a time; a call during one waits for it and then asks again.
-async function pollChat() {
-  const mine = chat;
-  while (mine.busy) await mine.busy;
-  if (mine !== chat || !mine.on) return;
-  clearTimeout(mine.timer);
-  mine.busy = fetchChat(mine).catch(() => {}).finally(() => { mine.busy = null; });
-  await mine.busy;
-  if (mine !== chat || document.hidden) return;
-  clearTimeout(mine.timer);
-  mine.timer = setTimeout(pollChat, chatOpen() ? 4000 : 30000);
-}
-
-async function fetchChat(mine) {
-  const first = !mine.loaded;
-  const out = await api("admin_chat", { role: mine.me, after: mine.messages.at(-1)?.id || 0, read: chatOpen() });
-  if (mine !== chat) return;
-  if (first) mine.more = out.more;
-  mine.loaded = true;
-  $("adm-unread").textContent = out.unread ? `(${fa(out.unread)})` : "";
-  if (!first && !out.messages.length && out.seen === mine.seen) return;
-  mine.seen = out.seen;
-  mine.messages.push(...out.messages);
-  drawChat(first || out.messages.some((m) => m.by === mine.me));
-}
-
-async function olderChat(btn) {
-  const mine = chat;
-  if (btn.classList.contains("is-loading")) return;
-  try {
-    const out = await api("admin_chat", { role: mine.me, before: mine.messages[0].id }, btn);
-    if (mine !== chat) return;
-    const list = $("adm-chat");
-    const fromEnd = list.scrollHeight - list.scrollTop;
-    mine.more = out.more;
-    mine.messages.unshift(...out.messages);
-    drawChat(false);
-    list.scrollTop = list.scrollHeight - fromEnd;
-  } catch (err) {
-    say(err.message);
-  }
-}
-
-// Goes to the newest message when asked to, or when the reader was already there.
-function drawChat(toEnd) {
-  const list = $("adm-chat");
-  const top = list.scrollTop;
-  const atEnd = list.scrollHeight - top - list.clientHeight < 60;
-  const nodes = [];
-  if (chat.more) nodes.push(button("پیام‌های قبلی", olderChat));
-  let day = "";
-  for (const m of chat.messages) {
-    const at = new Date(m.at * 1000);
-    const thisDay = at.toLocaleDateString("fa-IR", { weekday: "long", day: "numeric", month: "long" });
-    if (thisDay !== day) nodes.push(el("div", thisDay, "adm-day"));
-    day = thisDay;
-    const me = m.by === chat.me;
-    const bubble = el("div", undefined, `chat-msg${me ? " is-me" : ""}`);
-    const text = el("p", m.text);
-    text.dir = "auto";
-    const time = at.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" });
-    if (!me) bubble.append(el("strong", ROLES[m.by]));
-    bubble.append(text, el("small", me && m.id <= chat.seen ? `${time} · دیده شد` : time));
-    nodes.push(bubble);
-  }
-  if (!chat.messages.length) nodes.push(el("div", chat.loaded ? "هنوز پیامی نیست." : "در حال باز کردن...", "chat-empty"));
-  list.replaceChildren(...nodes);
-  list.scrollTop = toEnd || atEnd ? list.scrollHeight : top;
-}
-
-document.querySelectorAll("[data-role]").forEach((b) => b.addEventListener("click", () => {
-  localStorage.setItem("hamnevesht_admin_role", b.dataset.role);
-  startChat();
-}));
-$("adm-role-change").addEventListener("click", () => {
-  localStorage.removeItem("hamnevesht_admin_role");
-  stopChat();
-  startChat();
-});
-
-document.addEventListener("visibilitychange", () => { if (!document.hidden && chat.on) pollChat(); });
-
-function fitChatText() {
-  const box = $("adm-chat-text");
-  box.style.height = "auto";
-  box.style.height = `${box.scrollHeight + 2}px`;
-}
-$("adm-chat-text").addEventListener("input", fitChatText);
-
-// Enter sends and Shift+Enter starts a new line. On a phone Enter is a new line, as in other chat apps.
-$("adm-chat-text").addEventListener("keydown", (e) => {
-  if (e.key !== "Enter" || e.shiftKey || e.isComposing || matchMedia("(pointer: coarse)").matches) return;
-  e.preventDefault();
-  $("adm-chat-form").requestSubmit();
-});
-
-$("adm-chat-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const box = $("adm-chat-text");
-  const btn = e.target.querySelector("button");
-  const text = box.value.trim();
-  if (!text || btn.classList.contains("is-loading")) return;
-  say("");
-  try {
-    await api("admin_chat_send", { role: chat.me, text }, btn);
-    // Anything typed while it was being sent stays.
-    if (box.value.trim() === text) box.value = "";
-    fitChatText();
-    box.focus();
-    await pollChat();
-  } catch (err) {
-    say(err.message);
-  }
 });
 
 load().catch((err) => { showLogin(); if (err.message !== "دوباره وارد شو.") say(err.message); });

@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css?v=50">
   <script src="qrcode.js?v=1" defer></script>
-  <script src="admin.js?v=11" defer></script>
+  <script src="admin.js?v=8" defer></script>
   <style>
     .adm { max-width: 900px; margin: 0 auto; padding: 1.2rem 1rem 3rem; display: grid; gap: 1.2rem; }
     .adm [hidden] { display: none !important; }
@@ -66,16 +66,6 @@
     .adm-switch[aria-checked="true"]::after { transform: translateX(-22px); }
     .adm-switch.is-loading { opacity: 0.5; }
     .adm-switch:focus-visible { outline: 2px solid var(--brand-blue); border-radius: 10px; }
-    .adm-chat-list { height: min(58vh, 560px); min-height: 220px; max-height: none; margin: 0 0 0.75rem; }
-    .adm-chat-list .chat-msg { font-size: 0.95rem; max-width: min(85%, 560px); flex: none; }
-    .adm-chat-list .chat-msg p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .adm-chat-list .chat-msg small { display: block; color: var(--text-muted); font-size: 0.75rem; }
-    .adm-chat-list .adm-day, .adm-chat-list > .btn { align-self: center; flex: none; }
-    .adm-chat-list .adm-day { color: var(--text-muted); font-size: 0.8rem; }
-    .adm-row.adm-me { padding-top: 0; border: 0; }
-    #adm-chat-form { align-items: flex-end; }
-    #adm-chat-text { flex: 1; min-width: 0; min-height: 46px; max-height: 160px; resize: none; padding: 0.55rem 0.85rem; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; }
-    #adm-chat-text:focus-visible { outline: none; border-color: var(--brand-blue); }
     .adm-msg { min-height: 1.4em; margin: 0; color: var(--accent); }
   </style>
 </head>
@@ -111,7 +101,6 @@
         <button type="button" class="btn btn-outline btn-sm" data-tab="users">کاربران</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="stories">داستان‌ها</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="filter">فیلتر <span id="adm-waiting"></span></button>
-        <button type="button" class="btn btn-outline btn-sm" data-tab="chat">چت <span id="adm-unread"></span></button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="site">کنترل سایت</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="log">گزارش کارها</button>
         <button type="button" class="btn btn-outline btn-sm" data-tab="security">امنیت</button>
@@ -166,24 +155,6 @@
           <div id="adm-words"></div>
         </section>
       </div>
-      <section class="card" id="tab-chat" hidden>
-        <h2>چت مدیرها</h2>
-        <div id="adm-role" hidden>
-          <p>تو کدام هستی؟ این دستگاه انتخابت را به خاطر می‌سپارد.</p>
-          <div class="adm-filters">
-            <button type="button" class="btn btn-primary btn-lg" data-role="1">مدیر ۱</button>
-            <button type="button" class="btn btn-primary btn-lg" data-role="2">مدیر ۲</button>
-          </div>
-        </div>
-        <div id="adm-chat-room">
-        <div class="adm-row adm-me"><span>نقش تو: <strong id="adm-me"></strong></span><button type="button" class="btn btn-outline btn-sm" id="adm-role-change">عوض کردن نقش</button></div>
-        <div class="chat-messages adm-chat-list" id="adm-chat" role="log" tabindex="0" aria-label="پیام‌ها"></div>
-        <form class="chat-form" id="adm-chat-form">
-          <textarea id="adm-chat-text" rows="1" maxlength="2000" required aria-label="پیام" placeholder="پیامت را بنویس..."></textarea>
-          <button type="submit" class="btn btn-primary">بفرست</button>
-        </form>
-        </div>
-      </section>
       <div id="tab-site" hidden>
         <p>هر چه خاموش کنی از سایت پنهان می‌شود، ولی حذف نمی‌شود. مسابقه‌های در حال اجرا تا آخر ادامه پیدا می‌کنند.</p>
         <section class="card"><h2>قانون نوشته</h2><div id="adm-rules"></div></section>
